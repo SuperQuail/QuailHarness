@@ -409,11 +409,13 @@ async function fileReferencesWorkbench(browser) {
 
     await chooseRailSession('s1')
     await poll(page, async () => (await entry.inputValue()) === heldDraft, '切回原会话恢复草稿')
-
     assert.deepEqual(await composerChips(), ['src/widgets/beta.ts'])
-    const chooser = page.waitForEvent('filechooser')
-    await entry.press('Control+u')
-    await (await chooser).setFiles([])
+    // The draft can be restored before the new composer has attached its shortcuts.
+    await page.locator('#conversation').getByText('甲会话正文', { exact: true }).waitFor()
+    await page.locator('#attach:enabled').waitFor()
+    await entry.focus()
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), entry.press('Control+u')])
+    await chooser.setFiles([])
     assert.equal(await entry.inputValue(), heldDraft, '取消附件选择保留引用')
     await entry.evaluate(el => el.setSelectionRange(el.value.indexOf('beta'), el.value.indexOf('beta') + 1))
     await page.keyboard.insertText('B')

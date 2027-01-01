@@ -11,6 +11,21 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Windows may render a SID as an SDDL alias (e.g. LA for the built-in
+// administrator). Use the same spelling when comparing serialized ACLs.
+func testSDDLTrustee(t *testing.T, sid string) string {
+	t.Helper()
+	sd, err := windows.SecurityDescriptorFromString("O:" + sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, ok := strings.CutPrefix(sd.String(), "O:")
+	if !ok || name == "" {
+		t.Fatalf("unexpected SDDL owner %q", sd.String())
+	}
+	return name
+}
+
 func privateTree(t testing.TB, files int) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -95,7 +110,7 @@ func TestPrivateDirRejectsHardlinkedChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved, err := windows.GetNamedSecurityInfo(dst, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-	if err != nil || moved.String() != "D:AI(A;ID;FR;;;"+sid+")" {
+	if err != nil || moved.String() != "D:AI(A;ID;FR;;;"+testSDDLTrustee(t, sid)+")" {
 		t.Fatal("fixture did not retain its original read-only inheritance", err)
 	}
 	if privateTreeMatches(dir, sid) {
@@ -138,6 +153,7 @@ func TestPrivateDirRepairsIndividualObjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	sid := user.User.Sid.String()
+	trustee := testSDDLTrustee(t, sid)
 	for _, tc := range []struct {
 		name, acl         string
 		folder, inherited bool
@@ -191,7 +207,7 @@ func TestPrivateDirRepairsIndividualObjects(t *testing.T) {
 			}
 			for _, n := range []string{folder, file, created} {
 				v := readPrivateTestACL(t, n)
-				if strings.Count(v, "(") != 1 || !strings.Contains(v, ";FA;;;"+sid+")") || n == folder && !strings.Contains(v, "OICI") {
+				if strings.Count(v, "(") != 1 || !strings.Contains(v, ";FA;;;"+trustee+")") || n == folder && !strings.Contains(v, "OICI") {
 					t.Fatal("unsafe permissions on", filepath.Base(n))
 				}
 			}

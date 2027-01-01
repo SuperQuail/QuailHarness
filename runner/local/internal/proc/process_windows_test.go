@@ -185,7 +185,14 @@ func TestWindowsPowerShellOutput(t *testing.T) {
 	}
 	var out bytes.Buffer
 	root := t.TempDir()
-	p, err := Start(Spec{Argv: []string{exe, "-NoLogo", "-NoProfile", "-Command", "Write-Output shell-ok"}, Dir: root, Root: root, Env: []string{"SystemRoot=" + os.Getenv("SystemRoot"), "PATH=" + system}, Stdout: &out, Stderr: &out})
+	// A literal exercises PowerShell's output pipe without waiting for cmdlet
+	// discovery in the minimal environment on Windows Server.
+	p, err := Start(Spec{
+		Argv: []string{exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "'shell-ok'"},
+		Dir:  root, Root: root,
+		Env:    []string{"SystemRoot=" + os.Getenv("SystemRoot"), "PATH=" + system},
+		Stdout: &out, Stderr: &out,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

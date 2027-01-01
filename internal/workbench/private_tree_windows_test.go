@@ -14,10 +14,11 @@ func TestPrivateTreeAccessAndJunctions(t *testing.T) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	startupCheck(t, err)
 	sid := user.User.Sid.String()
+	trustee := testSDDLTrustee(t, sid)
 	read := func(path string) string {
 		sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 		startupCheck(t, err)
-		return strings.ReplaceAll(sd.String(), sid, "ME")
+		return strings.ReplaceAll(sd.String(), ";;;"+trustee+")", ";;;ME)")
 	}
 	put := func(path, acl string, protected bool) {
 		sd, err := windows.SecurityDescriptorFromString(strings.ReplaceAll(acl, "ME", sid))
