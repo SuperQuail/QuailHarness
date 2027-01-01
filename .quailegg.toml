@@ -30,6 +30,9 @@ yaml = '''
 - run: go mod download
 - name: 设置发布环境
   run: |
+    # 避免 Windows 的 8.3 短路径与 Git、Go 返回的完整路径不一致。
+    "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+    "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
     "QEGG_LANG=zh" >> $env:GITHUB_ENV
     "QH_UI_TRANSIENT=1" >> $env:GITHUB_ENV
 - name: 安装 NSIS
