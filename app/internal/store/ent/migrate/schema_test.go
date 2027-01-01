@@ -2,76 +2,81 @@ package migrate
 
 import (
 	"database/sql"
-	"os"
-	"regexp"
 	"strings"
 	"testing"
 
 	"ariga.io/atlas/sql/sqlite"
+	"entgo.io/ent"
 	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/entsql"
+	driver "entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/schema"
-	"entgo.io/ent/schema/field"
 	_ "modernc.org/sqlite"
+
+	model "github.com/superquail/quailharness/app/internal/store/ent/schema"
 )
 
-func TestCoreDictionary(t *testing.T) {
-	doc, err := os.ReadFile("../../../../../docs/02-architecture/core-schema.md")
-	if err != nil {
-		t.Fatal(err)
+// Compare the generated migration with the declarations, including shared
+// fields. A schema edit without regeneration should fail before deploying it.
+func TestGeneratedSchema(t *testing.T) {
+	models := []ent.Interface{
+		model.Session{}, model.Message{}, model.Run{},
+		model.Event{}, model.UsageRecord{}, model.Record{},
 	}
-	_, body, _ := strings.Cut(string(doc), `<a id="core-storage"></a>`)
-	body, _, _ = strings.Cut(body, `<a id="app-storage"></a>`)
-	blocks := strings.Split(body, "\n### `")
-	if len(Tables) != 6 || len(blocks)-1 != len(Tables) {
-		t.Fatalf("expected 6 tables, got %d generated tables and %d documented tables", len(Tables), len(blocks)-1)
+	tables := make(map[string]*schema.Table)
+	for _, table := range Tables {
+		tables[table.Name] = table
 	}
-	byName := map[string]*schema.Table{}
-	for _, tbl := range Tables {
-		byName[tbl.Name] = tbl
+	if len(Tables) != len(models) || len(tables) != len(models) {
+		t.Fatalf("expected %d distinct tables, got %d of %d", len(models), len(tables), len(Tables))
 	}
-	fields := regexp.MustCompile("(?m)^\\| `(\\w+)` \\| (\\w+\\??) \\|")
-	keys := regexp.MustCompile("(唯一键|索引) `\\(([^)]+)\\)`")
-	types := map[string]field.Type{
-		"String": field.TypeString, "JSON": field.TypeJSON,
-		"Bytes": field.TypeBytes, "Bool": field.TypeBool,
-		"Time": field.TypeTime, "Int64": field.TypeInt64,
-	}
-	for _, block := range blocks[1:] {
-		name, _, _ := strings.Cut(block, "`")
-		tbl := byName[name]
-		if tbl == nil {
-			t.Fatalf("unknown or duplicate table %s", name)
+	for _, m := range models {
+		var name string
+		for _, a := range m.Annotations() {
+			if annotation, ok := a.(*entsql.Annotation); ok {
+				name = annotation.Table
+			}
 		}
-		delete(byName, name)
+		table := tables[name]
+		if table == nil {
+			t.Fatalf("%T: missing or duplicate generated table %q", m, name)
+		}
+		delete(tables, name)
 		t.Run(name, func(t *testing.T) {
-			if len(tbl.PrimaryKey) != 1 || tbl.PrimaryKey[0].Name != "id" {
-				t.Fatalf("invalid primary key")
+			if len(table.PrimaryKey) != 1 || table.PrimaryKey[0].Name != "id" {
+				t.Error("expected id as the primary key")
 			}
-			columns := map[string]string{"id": "String", "created_at": "Time", "updated_at": "Time", "version": "Int64"}
-			for _, m := range fields.FindAllStringSubmatch(block, -1) {
-				columns[m[1]] = m[2]
+			fields, indexes := m.Fields(), m.Indexes()
+			for _, mixin := range m.Mixin() {
+				fields = append(fields, mixin.Fields()...)
+				indexes = append(indexes, mixin.Indexes()...)
 			}
-			if len(columns) != len(tbl.Columns) {
-				t.Errorf("expected %d columns, got %d", len(columns), len(tbl.Columns))
+			if len(table.Columns) != len(fields) {
+				t.Errorf("expected %d columns, got %d", len(fields), len(table.Columns))
 			}
-			for col, typ := range columns {
-				actual, ok := tbl.Column(col)
-				if !ok || actual.Type != types[strings.TrimSuffix(typ, "?")] || actual.Nullable != strings.HasSuffix(typ, "?") {
-					t.Errorf("expected %s %s", col, typ)
+			for _, f := range fields {
+				d := f.Descriptor()
+				col, ok := table.Column(d.Name)
+				if !ok || col.Type != d.Info.Type || col.Nullable != d.Optional {
+					t.Errorf("expected %s of type %s, nullable=%v", d.Name, d.Info.Type, d.Optional)
 				}
 			}
-			indexes := map[string]bool{}
-			for _, idx := range tbl.Indexes {
-				names := make([]string, len(idx.Columns))
-				for i, c := range idx.Columns {
-					names[i] = c.Name
-				}
-				indexes[strings.Join(names, ", ")] = idx.Unique
+			if len(table.Indexes) != len(indexes) {
+				t.Errorf("expected %d indexes, got %d", len(indexes), len(table.Indexes))
 			}
-			for _, m := range keys.FindAllStringSubmatch(block, -1) {
-				if unique, ok := indexes[m[2]]; !ok || unique != (m[1] == "唯一键") {
-					t.Errorf("expected %s", m[0])
+			keys := make(map[string]bool)
+			for _, idx := range table.Indexes {
+				var columns []string
+				for _, c := range idx.Columns {
+					columns = append(columns, c.Name)
+				}
+				keys[strings.Join(columns, ",")] = idx.Unique
+			}
+			for _, i := range indexes {
+				d := i.Descriptor()
+				key := strings.Join(d.Fields, ",")
+				if unique, ok := keys[key]; !ok || unique != d.Unique {
+					t.Errorf("expected index (%s), unique=%v", key, d.Unique)
 				}
 			}
 		})
@@ -88,7 +93,7 @@ func TestPhysicalSchema(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	for range 2 {
-		m := NewSchema(entsql.OpenDB(dialect.SQLite, db))
+		m := NewSchema(driver.OpenDB(dialect.SQLite, db))
 		tbls, err := schema.CopyTables(Tables)
 		if err != nil {
 			t.Fatal(err)
@@ -114,6 +119,9 @@ func TestPhysicalSchema(t *testing.T) {
 			t.Errorf("%s: missing table or column mismatch", tbl.Name)
 			continue
 		}
+		if got.PrimaryKey == nil || len(got.PrimaryKey.Parts) != 1 || got.PrimaryKey.Parts[0].C == nil || got.PrimaryKey.Parts[0].C.Name != "id" {
+			t.Errorf("%s: expected id as the primary key", tbl.Name)
+		}
 		for _, c := range tbl.Columns {
 			col, ok := got.Column(c.Name)
 			if !ok || col.Type.Null != c.Nullable {
@@ -124,6 +132,12 @@ func TestPhysicalSchema(t *testing.T) {
 			key, ok := got.Index(idx.Name)
 			if !ok || key.Unique != idx.Unique || len(key.Parts) != len(idx.Columns) {
 				t.Errorf("%s: missing or wrong index %s", tbl.Name, idx.Name)
+				continue
+			}
+			for pos, c := range idx.Columns {
+				if col := key.Parts[pos].C; col == nil || col.Name != c.Name {
+					t.Errorf("%s: expected column %d of %s to be %s", tbl.Name, pos, idx.Name, c.Name)
+				}
 			}
 		}
 	}

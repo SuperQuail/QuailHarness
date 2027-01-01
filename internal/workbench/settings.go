@@ -30,7 +30,7 @@ var errWSLTerminal = errors.New("内置终端无法在工作区沙箱中运行 W
 var errTerminalSandbox = errors.New("所选命令环境无法在工作区沙箱中启动，请在「设置 → 通用」更换，或在系统终端执行")
 
 // windowSections lists the settings pages the native window may open.
-var windowSections = []string{"general", "context", "model", "voice", "agent", "environment", "platform"}
+var windowSections = []string{"general", "context", "model", "voice", "agent", "environment"}
 
 // windowActions are the only native actions a request may trigger.
 var windowActions = []string{"main.close", "main.minimize", "main.maximize", "main.drag", "settings.open", "settings.close", "settings.minimize", "settings.maximize", "settings.drag"}

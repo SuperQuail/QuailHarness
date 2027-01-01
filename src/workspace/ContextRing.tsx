@@ -1,18 +1,18 @@
-import { Check, LoaderCircle, Minimize2 } from 'lucide-react'
+import { LoaderCircle, Minimize2 } from 'lucide-react'
 import { Button, Popover } from '@quail/ui'
-import type { WorkspaceSession } from './types'
+import type { Session } from './types'
 
 type Props = {
-  session: WorkspaceSession
+  session: Session
   limit?: number | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onCompress?: () => void
-  hosted?: { running: boolean }
+  running: boolean
 }
 
-export function ContextRing({ session, limit: catalogLimit, open, onOpenChange, onCompress, hosted }: Props) {
-  const { compression, pending, contextUsage: usage } = session
+export function ContextRing({ session, limit: catalogLimit, open, onOpenChange, onCompress, running }: Props) {
+  const { compacting, pending, contextUsage: usage } = session
   const tokens = usage ? (usage.requestID ? usage.usedTokens : undefined) : session.tokens
   const limit = usage ? usage.window : catalogLimit
   const percent = tokens != null && limit && limit > 0 ? (tokens / limit) * 100 : null
@@ -21,11 +21,10 @@ export function ContextRing({ session, limit: catalogLimit, open, onOpenChange, 
   const label = tokens == null ? '用量未知' : percent == null ? '上限未知'
     : prefix + (percent > 0 && percent < 0.1 ? '<0.1%' : `${+percent.toFixed(1)}%`)
   const fill = Math.min(100, percent ?? 0)
-  const busy = compression === 'running' || !!usage?.compacting
-  const done = compression === 'done'
-  const hasContent = hosted ? session.messages.length > 0 : (tokens ?? 0) > 0
-  const canCompress = hasContent && !pending && !hosted?.running && !busy && !done
-  const status = busy ? '压缩中…' : done ? '已压缩' : '立即压缩'
+  const busy = !!compacting || !!usage?.compacting
+  const hasContent = session.messages.length > 0
+  const canCompress = hasContent && !pending && !running && !busy
+  const status = busy ? '压缩中…' : '立即压缩'
 
   return (
     <Popover
@@ -68,8 +67,6 @@ export function ContextRing({ session, limit: catalogLimit, open, onOpenChange, 
               >
                 {busy ? (
                   <LoaderCircle size={14} className="motion-safe:animate-spin" />
-                ) : done ? (
-                  <Check size={14} />
                 ) : (
                   <Minimize2 size={14} />
                 )}
@@ -84,13 +81,9 @@ export function ContextRing({ session, limit: catalogLimit, open, onOpenChange, 
             </div>
           )}
           <div role="status" className="text-xs text-muted">
-            {busy && !onCompress ? '压缩中…' : onCompress && (busy
-              ? hosted ? null : '正在模拟压缩…'
-              : done
-                ? hosted ? '压缩完成' : '模拟压缩完成，聊天记录已保留。'
-                : pending || hosted?.running
-                  ? '回复结束后可压缩。'
-                  : !hasContent ? '暂无可压缩的内容。' : null)}
+            {busy ? !onCompress && '压缩中…' : onCompress && (pending || running
+              ? '回复结束后可压缩。'
+              : !hasContent ? '暂无可压缩的内容。' : null)}
           </div>
         </div>
       }

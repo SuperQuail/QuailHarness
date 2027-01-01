@@ -63,6 +63,21 @@ func (r *watchedRemote) Capabilities() []string                           { retu
 func (r *watchedRemote) BindOperations(f func(bool) (func(error), error)) { r.guard = f }
 func (r *watchedRemote) Reconnect(context.Context) error                  { r.done = make(chan struct{}); return nil }
 
+func TestSSHCancelAfterRegistration(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := &watchedRemote{fakeRemote: &fakeRemote{root: "/srv", id: "node-root"}, node: "ssh:dev", gen: "gen1", done: make(chan struct{})}
+	var id string
+	m := manager(t, Config{DataDir: t.TempDir(), RequireTransport: true,
+		Remote:            func(context.Context, Workspace) (Remote, error) { return r, nil },
+		ConnectionChanged: func(w Workspace) { id = w.ID; cancel() },
+	})
+	_, err := m.OpenWorkspace(ctx, OpenInput{Host: "dev", Root: r.root, Access: core.WorkspaceWrite})
+	if !errors.Is(err, context.Canceled) || !r.closed || m.Connection(id).State != Disconnected {
+		t.Fatal("canceled registration retained a transport", err, r.closed, m.Connection(id))
+	}
+}
+
 func TestSSHConnectionFence(t *testing.T) {
 	ctx := t.Context()
 	r := &watchedRemote{fakeRemote: &fakeRemote{root: "/srv", id: "node-root"}, node: "ssh:dev", gen: "gen1", done: make(chan struct{})}

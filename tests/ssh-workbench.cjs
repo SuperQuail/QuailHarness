@@ -11,7 +11,7 @@ async function sshWorkbench(browser) {
   let allowed = [], staleAccess = false, unavailableSend = false, resolvePending = false
   let configVersion = 0, grantRevision = 0, omitAccessField = ''
   let emptyTarget = false, accessOffline = false, delayedList
-  let hosts = []
+  let hosts = [], installation, delayedReconnect, stallInstall
   const direct = 'Dev@server.example:2222', fingerprint = 'SHA256:' + 'A'.repeat(43)
   let verified = false, keyAuth = false
   const count = op => calls.filter(c => c.op === op).length
@@ -37,7 +37,7 @@ async function sshWorkbench(browser) {
     calls.push(q.login ? { op: q.op } : q)
     switch (q.op) {
       case 'settingsGet': return settings
-      case 'bootstrap': return { revision, model: 'offline', sshEnabled: enabled, sshConfigurable: configurable,
+      case 'bootstrap': return { revision, model: 'offline', sshEnabled: enabled, sshConfigurable: configurable, sshBundled: true,
         projects: remote ? [{ id: 'p1', defaultWorkspaceID: 'w', name: '项目一', version: 1 }] : [], workspaces: remote ? [remote] : [] }
       case 'watchState':
         watch = res
@@ -89,16 +89,38 @@ async function sshWorkbench(browser) {
         return { host: direct, sshLoginID: q.workspaceID ? 'retry' : 'once', expiresIn: 300 }
       }
       case 'sshLogout': assert.equal(q.sshLoginID, 'once'); return {}
+      case 'sshInstall': {
+        assert.deepEqual(q, { op:'sshInstall', token: 'once-only', decision: q.decision })
+        assert.ok(installation)
+        const { host, root, permission } = installation
+        installation = undefined
+        if (q.decision === 'cancel') return {}
+        assert.equal(q.decision, 'confirm')
+        if (stallInstall) {
+          res.once('close', stallInstall.closed)
+          stallInstall.started()
+          return
+        }
+        remote = { id: 'w', projectID: 'p1', version: 1, name: 'alpha', host, root, nodeID: 'ssh:trusted',
+          sshState: 'ready', sshEpoch: 1, sshAccess: permission, sshInFlight: 0, sshStop: 'none', sshSandbox: true }
+        return { id: 'w', workspaceID: 'w', projectID: 'p1' }
+      }
       case 'open':
         if (q.host === direct) assert.deepEqual(q, { op: 'open', root: '/srv/alpha', host: direct, sshLoginID: 'once', permission: 'read', decision: 'confirm' })
         else {
           const { login, ...fields } = q
-          assert.deepEqual(fields, { op: 'open', root: '/srv/alpha', host: 'trusted', permission: emptyTarget ? 'read' : 'write', decision: 'confirm' })
+          assert.deepEqual(fields, { op: 'open', root: '/srv/alpha', host: 'trusted', permission: emptyTarget ? 'read' : 'write', decision: 'confirm',
+            ...(!emptyTarget && !diagnostic ? {manualRunner:true} : {}) })
           if (emptyTarget && !login) { res.statusCode = 428; return { error: 'SSH 需要密码' } }
           if (emptyTarget) assert.equal(login.password, ' test value ')
           else assert.equal(login, undefined)
         }
         if (diagnostic) { res.statusCode = 400; return { error: diagnostic } }
+        if (emptyTarget) {
+          assert.equal(installation, undefined)
+          installation = { host: q.host, root: q.root, permission: q.permission }
+          return { runnerInstall: { token:'once-only', host:q.host, root:q.root, arch:q.host === direct ? 'amd64' : 'arm64' } }
+        }
         remote = { id: 'w', projectID: 'p1', version: 1, name: 'alpha', host: q.host, root: q.root, nodeID: 'ssh:trusted',
           sshState: 'ready', sshEpoch: 1, sshAccess: q.permission, sshInFlight: 0, sshStop: 'none', sshSandbox: true }
         return { id: 'w', workspaceID: 'w', projectID: 'p1' }
@@ -156,7 +178,20 @@ async function sshWorkbench(browser) {
       case 'reconnect': {
         const pending = count('reconnect') === 2
         assert.deepEqual(q, { op: 'reconnect', workspaceID: 'w', decision: 'confirm', permission: pending ? 'write' : 'read',
-          ...(remote.host === direct ? { sshLoginID: 'retry' } : {}) })
+          ...(remote.host === direct ? { sshLoginID: 'retry', manualRunner: true } : {}) })
+        if (delayedReconnect) {
+          const mode = delayedReconnect
+          update({ sshState:'connecting', sshEpoch:remote.sshEpoch+1, sshStop:'none' })
+          if (mode === 'cancel') {
+            await new Promise(resolve => res.once('close', resolve))
+            update({ sshState:'disconnected' })
+            return
+          }
+          await mode
+          update({ sshState:'disconnected' })
+          res.statusCode = 502
+          return { error:'qh-runner 启动失败，请检查远端架构和执行权限 stderr: internal-ref' }
+        }
         allowed = []
         Object.assign(remote, { sshState: pending ? 'pending' : 'ready', sshAccess: q.permission, sshEpoch: remote.sshEpoch+1,
           sshSandbox: pending, sshStop: 'none', sshInFlight: pending ? 1 : 0 })
@@ -333,6 +368,7 @@ async function sshWorkbench(browser) {
       ['SSH 连接超时','连接超时'], ['SSH 认证失败','认证失败'], ['请按部署说明检查 qh-runner bridge、服务状态和协议版本','qh-runner bridge'],
       ['请检查远端目录授权和 qh-runner 允许的根目录','允许的根目录'], ['SSH 目标身份、仓库或协议不一致','目标身份冲突'],
       ['远端命令需要沙箱，请安装并启用 bwrap 后重新连接','沙箱不可用'], ['操作结果待核对','请核对原操作'],
+      ['qh-runner 校验失败，未替换远端程序','校验失败'], ['内置 qh-runner 仅支持 Linux x64 和 ARM64','仅支持 Linux x64 和 ARM64'],
     ]
     for (const [message,expected] of stages) {
       diagnostic=message+' stderr: internal-ref /secret/path'
@@ -344,6 +380,9 @@ async function sshWorkbench(browser) {
     }
     const attempts=stages.length+3
     diagnostic=undefined
+    const manual = page.getByLabel('使用手动部署的 Runner',{exact:true})
+    assert.ok(!await manual.isChecked())
+    await manual.check()
     await click('连接')
     await state('可用')
     await page.locator('#title').filter({hasText:'远端会话'}).waitFor()
@@ -527,7 +566,7 @@ async function sshWorkbench(browser) {
     }
     update({sshState:'disconnected'});await state('已断开')
     // Reconnect via the unavailable session banner. The rail path is below,
-    // the workspace tools path is covered independently by phase3-workbench.
+    // the workspace tools path is covered independently by hosted-workbench.
     await click('SSH 连接');await click('重连 SSH')
     await page.getByLabel('只读',{exact:true}).check();await click('确认重连')
     await state('可用')
@@ -599,6 +638,25 @@ async function sshWorkbench(browser) {
     await click('断开 SSH');await click('确认断开');await state('已断开')
     await dialog.getByText('已确认停止',{exact:true}).first().waitFor()
     assert.equal(count('disconnect'),2)
+    // The real catalog changes the epoch before reconnect finishes. Keep
+    // progress and errors visible across both remounts, even after reopening.
+    let finishReconnect
+    delayedReconnect = new Promise(resolve => { finishReconnect = resolve })
+    await click('重连 SSH'); await click('确认重连'); await state('连接中')
+    await dialog.getByText('正在连接 SSH…').waitFor()
+    assert.equal(await button('重连 SSH').count(), 0)
+    finishReconnect()
+    await state('已断开')
+    await see('qh-runner 启动失败')
+    await page.keyboard.press('Escape')
+    await status.click()
+    await see('qh-runner 启动失败')
+    assert.doesNotMatch(await dialog.innerText(), /internal-ref/)
+    delayedReconnect = 'cancel'
+    await click('重连 SSH'); await click('确认重连'); await state('连接中')
+    await click('取消连接'); await state('已断开')
+    assert.doesNotMatch(await dialog.innerText(), /启动失败|AbortError/)
+    delayedReconnect = undefined
     await click('重连 SSH');await click('确认重连');await state('可用')
     assert.equal(await dialog.getByText('已确认停止').count(),0)
     await page.keyboard.press('Escape')
@@ -612,7 +670,7 @@ async function sshWorkbench(browser) {
     assert.ok(await status.isDisabled())
     assert.ok(await page.locator('.dispatchLink').isDisabled())
     assert.equal(count('disconnect'),2)
-    assert.equal(count('reconnect'),3)
+    assert.equal(count('reconnect'),5)
     assert.equal(count('sessionOptions'),0)
     assert.equal(count('sshAuthorize'),9)
     assert.equal(count('sshReconcile'),3)
@@ -647,6 +705,12 @@ async function sshWorkbench(browser) {
     await alias.fill('trusted');await root.fill('/srv/alpha');await click('连接')
     await prompt.getByText('trusted',{exact:true}).waitFor()
     await secret.fill(' test value '); await click('确认登录')
+    const install = page.getByRole('dialog',{name:'安装远端 Runner'})
+    await install.getByText('trusted · Linux ARM64').waitFor()
+    await install.getByText('/srv/alpha').waitFor()
+    assert.equal(count('sshInstall'),0)
+    assert.equal(await secret.count(),0)
+    await click('安装并连接')
     await dialog.getByText('SSH trusted · /srv/alpha',{exact:true}).waitFor()
     assert.equal(count('create'),1)
     assert.equal(count('open'),attempts+2)
@@ -660,8 +724,14 @@ async function sshWorkbench(browser) {
     assert.ok(await page.getByLabel('读写',{exact:true}).isDisabled())
     await root.fill('/srv/../alpha'); assert.ok(await button('打开目录').isDisabled())
     await root.fill('/srv/alpha'); await click('打开目录')
+    await install.getByText(direct + ' · Linux x64').waitFor()
+    await install.getByRole('button',{name:'取消'}).click()
+    await button('打开目录').click()
+    assert.equal(last('sshInstall').decision,'cancel')
+    await click('安装并连接')
     await dialog.getByText('SSH ' + direct + ' · /srv/alpha',{exact:true}).waitFor()
-    await click('重连 SSH'); await click('确认重连'); await secret.waitFor()
+    assert.equal(count('sshInstall'),3)
+    await click('重连 SSH'); await manual.check(); await click('确认重连'); await secret.waitFor()
     assert.equal(await address.count(),0); assert.equal(await secret.inputValue(),'')
     await secret.fill(' test value '); await click('确认登录')
     await button('确认重连').waitFor({state:'hidden'})
@@ -671,6 +741,22 @@ async function sshWorkbench(browser) {
     assert.ok(!JSON.stringify(calls).includes(' test value '))
     assert.ok(await page.evaluate(() => !JSON.stringify([localStorage, sessionStorage]).includes(' test value ')))
     await page.keyboard.press('Escape')
+    // Cancel after approval: the pending upload request must actually close.
+    await (await menu('ssh')).click()
+    await address.fill('server.example'); await port.fill('2222'); await page.locator('#sshUsername').fill('Dev')
+    keyAuth = true
+    await click('登录'); await see('已登录 ' + direct)
+    await root.fill('/srv/alpha'); await click('打开目录')
+    stallInstall = {}
+    const started = new Promise(resolve => { stallInstall.started = resolve })
+    const closed = new Promise(resolve => { stallInstall.closed = resolve })
+    const withinTimeout = promise => Promise.race([promise, new Promise((_,reject) => {
+      setTimeout(() => reject(Error('install request did not start or close')), 5000).unref()
+    })])
+    await click('安装并连接'); await withinTimeout(started)
+    await click('取消连接'); await withinTimeout(closed)
+    await dialog.waitFor({state:'hidden'})
+    assert.equal(count('sshInstall'),4)
     await (await menu('disableSSH')).click();await click('确认禁用')
     await dialog.waitFor({state:'hidden'})
     configurable=false

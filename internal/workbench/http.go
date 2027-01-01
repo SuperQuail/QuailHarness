@@ -46,6 +46,7 @@ type request struct {
 	ConfigVersion, GrantRevision                                                    *int64
 	Login                                                                           *sshLoginInput
 	SSHLoginID                                                                      string
+	ManualRunner                                                                    bool
 }
 type dispatch func(context.Context, request, func(object) error) (object, error)
 
@@ -174,6 +175,7 @@ func (p *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		!acceptsUploads && (q.Attachments != nil || q.FileReferences != nil) ||
 		q.Login != nil && q.Op != "sshLogin" && q.Op != "reconnect" && !(q.Op == "open" && q.Host != "") ||
 		q.SSHLoginID != "" && q.Op != "sshLogout" && q.Op != "reconnect" && !(q.Op == "open" && q.Host != "") ||
+		q.ManualRunner && q.Op != "reconnect" && !(q.Op == "open" && q.Host != "") ||
 		(q.Before != "" || q.Limit != 0) && q.Op != "workspaceSessions" && q.Op != "searchSessions" && q.Op != "botSnapshot" && q.Op != "messages" ||
 		q.TaskID != "" && q.Op != "agentControl" && q.Op != "agentDetail" && q.Op != "watchAgent" ||
 		q.Op != "messageImage" && (q.MessageID != "" || q.PartIndex != nil) ||

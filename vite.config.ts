@@ -29,6 +29,8 @@ const desktop: Plugin = {
 export default defineConfig(({ command }) => ({
   base: './',
   plugins: [desktop, react(), tailwindcss()],
+  // The dev entry is injected by transformIndexHtml, outside Vite's initial HTML scan.
+  optimizeDeps: { entries: ['src/main.tsx'] },
   define: command === 'build' ? { 'process.env.NODE_ENV': JSON.stringify('production') } : {},
   build: {
     lib: {

@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { FolderOpen, RefreshCw, X } from 'lucide-react'
 import { Button, IconButton, Input, PageHeader, SettingRow, Switch } from '@quail/ui'
 import { TrustedDirectories } from './TrustedDirectories'
-import { hostedSettings, saveHostSettings } from '../lib/hostSettings'
-import { readEnvironment, type ChangePreferences, type EnvironmentSettings, type Preferences } from '../lib/preferences'
+import { saveHostSettings } from '../lib/hostSettings'
+import { readEnvironment, type EnvironmentSettings, type Preferences } from '../lib/preferences'
 import { nativeWindow } from '../lib/windows'
 import { call } from '../workspace/host'
 import { pickDirectory } from '../workspace/ProjectDialogs'
@@ -12,7 +12,7 @@ type Report = {
   tools: { name: string; path: string }[]
   paths: string[]
 }
-type Props = { active: boolean; prefs: Preferences; update: ChangePreferences }
+type Props = { active: boolean; prefs: Preferences }
 const heading = 'mt-6 mb-2 text-sm font-semibold'
 const hint = 'text-xs leading-relaxed text-muted'
 const errorClass = 'mt-1 text-xs text-negative'
@@ -80,7 +80,7 @@ function variableError(name: string, value: string, variables: Record<string, st
   return ''
 }
 
-export function Environment({ active, prefs, update }: Props) {
+export function Environment({ active, prefs }: Props) {
   const settings = prefs.environment ?? readEnvironment()
   const { extraPath, variables, autoDiscover, snapshots, ignoreGit, maxFileMiB, trusted, parallel, workspaceLimit, globalLimit } = settings
   const [folder, setFolder] = useState('')
@@ -92,10 +92,10 @@ export function Environment({ active, prefs, update }: Props) {
   const [report, setReport] = useState<Report>()
   const [attempt, setAttempt] = useState(0)
   const [inspectError, setInspectError] = useState('')
-  const inspecting = hostedSettings && !report && !inspectError
+  const inspecting = !report && !inspectError
   const pathsKey = JSON.stringify(extraPath)
   useEffect(() => {
-    if (!active || !hostedSettings) return
+    if (!active) return
     const controller = new AbortController()
     setReport(undefined)
     setInspectError('')
@@ -109,10 +109,6 @@ export function Environment({ active, prefs, update }: Props) {
   }, [active, autoDiscover, pathsKey, attempt])
 
   async function save(patch: Partial<EnvironmentSettings>) {
-    if (!hostedSettings) {
-      update({ environment: { ...settings, ...patch } })
-      return true
-    }
     setBusy('save')
     try {
       await saveHostSettings(doc => ({
@@ -160,10 +156,9 @@ export function Environment({ active, prefs, update }: Props) {
 
   return <>
     <PageHeader title="执行环境">
-      {hostedSettings && <Button size="sm" loading={inspecting} disabled={!!busy} startIcon={<RefreshCw size={14} />}
-        onClick={() => setAttempt(n => n + 1)}>重新检测</Button>}
+      <Button size="sm" loading={inspecting} disabled={!!busy} startIcon={<RefreshCw size={14} />}
+        onClick={() => setAttempt(n => n + 1)}>重新检测</Button>
     </PageHeader>
-    {!hostedSettings && <p className={hint}>离线预览仅保存设置。请在工作台检测工具和管理目录授权。</p>}
     <SettingRow label="自动发现本机工具" htmlFor="autoDiscover">
       <Switch id="autoDiscover" checked={autoDiscover} disabled={!!busy} onCheckedChange={next => void save({ autoDiscover: next })} />
     </SettingRow>
@@ -205,7 +200,7 @@ export function Environment({ active, prefs, update }: Props) {
       <Button type="submit" disabled={!!busy || !name.trim()}>添加变量</Button>
     </form>
     {varError && <p id="variableError" role="alert" className={errorClass}>{varError}</p>}
-    {hostedSettings && <TrustedDirectories entries={trusted} />}
+    <TrustedDirectories entries={trusted} />
     <h3 className={heading}>命令并行</h3>
     <SettingRow label="允许并行执行命令" htmlFor="parallel">
       <Switch id="parallel" disabled={!!busy} checked={parallel} onCheckedChange={next => void save({ parallel: next })} />

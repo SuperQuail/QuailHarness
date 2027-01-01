@@ -57,6 +57,10 @@ func serveLogin(t *testing.T, serve func(gossh.Channel, *gossh.Request)) *loginS
 }
 
 func serveLoginWithKey(t *testing.T, serve func(gossh.Channel, *gossh.Request), public gossh.PublicKey) *loginServer {
+	return serveLoginCommand(t, serve, public, bridgeCommand)
+}
+
+func serveLoginCommand(t *testing.T, serve func(gossh.Channel, *gossh.Request), public gossh.PublicKey, command string) *loginServer {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -119,7 +123,7 @@ func serveLoginWithKey(t *testing.T, serve func(gossh.Channel, *gossh.Request), 
 			}
 			r := <-reqs
 			var exec struct{ Command string }
-			if r == nil || r.Type != "exec" || gossh.Unmarshal(r.Payload, &exec) != nil || exec.Command != `"$HOME/.local/bin/qh-runner" bridge` {
+			if r == nil || r.Type != "exec" || gossh.Unmarshal(r.Payload, &exec) != nil || exec.Command != command {
 				t.Error("expected only the fixed runner command")
 				return
 			}
@@ -257,6 +261,10 @@ func TestLoginCloseBeforeDial(t *testing.T) {
 
 func serveLoginBridge(ch gossh.Channel, exec *gossh.Request) {
 	_ = exec.Reply(true, nil)
+	serveLoginFrames(ch)
+}
+
+func serveLoginFrames(ch gossh.Channel) {
 	for {
 		var q request
 		if readFrame(ch, &q) != nil {

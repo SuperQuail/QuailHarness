@@ -87,11 +87,15 @@ func sshFields(q request) bool {
 		want.Login, want.WorkspaceID, want.Decision = q.Login, q.WorkspaceID, q.Decision
 	case "sshLogout":
 		want.SSHLoginID = q.SSHLoginID
+	case "sshInstall":
+		want.Token, want.Decision = q.Token, q.Decision
 	case "open":
 		want.SSHLoginID, want.Login = q.SSHLoginID, q.Login
+		want.ManualRunner = q.ManualRunner
 		want.Host, want.Root, want.ProjectID, want.Permission, want.Decision = q.Host, q.Root, q.ProjectID, q.Permission, q.Decision
 	case "reconnect":
 		want.SSHLoginID, want.Login = q.SSHLoginID, q.Login
+		want.ManualRunner = q.ManualRunner
 		want.WorkspaceID, want.Permission, want.Decision = q.WorkspaceID, q.Permission, q.Decision
 	case "sshAuthorize":
 		want.WorkspaceID, want.Version, want.RouteIDs, want.Decision = q.WorkspaceID, q.Version, q.RouteIDs, q.Decision
@@ -112,8 +116,8 @@ func (h *host) sshAction(ctx context.Context, q request) (object, error) {
 	if q.Op == "sshHosts" {
 		return h.sshHosts()
 	}
-	// Serialize explicit authority changes; ordinary work and state reads remain
-	// independent of slow OpenSSH authentication and shutdown receipts.
+	// Serialize authority changes and token ownership. runSSHAttempt drops
+	// the lock during authentication, runner transfers and workspace startup.
 	h.sshActions.Lock()
 	defer h.sshActions.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -132,6 +136,9 @@ func (h *host) sshAction(ctx context.Context, q request) (object, error) {
 		h.releaseSSHLogin(q.SSHLoginID)
 		return nil, nil
 	}
+	if q.Op == "sshInstall" {
+		return h.confirmSSHInstall(ctx, q)
+	}
 	if q.Op == "open" || q.Op == "reconnect" {
 		return h.openSSH(ctx, q)
 	}
@@ -142,9 +149,21 @@ func (h *host) sshAction(ctx context.Context, q request) (object, error) {
 	if w.Host == "" {
 		return nil, core.ErrDenied
 	}
+	dest := sshDestination{w.NodeID, w.Root}
 	if q.Op == "disconnect" {
+		if attempt, ok := h.sshAttempts[dest]; ok {
+			attempt.cancel()
+		}
+		for token, p := range h.sshInstalls {
+			if p.dest == dest {
+				h.releaseSSHInstall(token)
+			}
+		}
 		stop, err := h.disconnectSSH(ctx, w)
 		return object{"sshStop": stop}, err
+	}
+	if _, busy := h.sshAttempts[dest]; busy && (q.Op == "sshOperations" || q.Op == "sshReconcile") {
+		return nil, sshFailure(errSSHConnecting)
 	}
 	c := h.manager.Connection(w.ID)
 	if !h.sshAvailable(c) {
@@ -192,6 +211,7 @@ func (h *host) enableSSH(ctx context.Context, decision string) (object, error) {
 	}
 	h.sshMu.Lock()
 	if !enable {
+		h.cancelSSHAttempts()
 		// Cached Engines bypass the HTTP entry point. Close every transport's
 		// write gate before exposing disabled state or waiting on any I/O.
 		h.manager.RequestRemoteStops()
@@ -258,7 +278,11 @@ func (h *host) openSSH(ctx context.Context, q request) (object, error) {
 		}
 		access = core.WorkspaceWrite
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	timeout := 20 * time.Second
+	if h.sshRunners != nil && !q.ManualRunner {
+		timeout = 3 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var w catalog.Workspace
 	var err error
@@ -290,12 +314,40 @@ func (h *host) openSSH(ctx context.Context, q request) (object, error) {
 		}
 		ctx = context.WithValue(ctx, sshLoginKey{}, login)
 	}
-	if q.Op == "open" {
-		w, err = h.manager.OpenWorkspace(ctx, catalog.OpenInput{Host: target, Root: q.Root, ProjectID: q.ProjectID, Access: access})
-	} else {
-		err = h.manager.Connect(ctx, w.ID, access)
+	dest := sshDestination{sshtarget.Node(target), q.Root}
+	if q.Op == "reconnect" {
+		dest.root = w.Root
 	}
+	if q.ManualRunner {
+		ctx = context.WithValue(ctx, sshManualKey{}, true)
+	}
+	var engine *app.Engine
+	var connected bool
+	err = h.runSSHAttempt(ctx, dest, q.SSHLoginID, func(ctx context.Context) error {
+		var err error
+		if q.Op == "open" {
+			w, err = h.manager.OpenWorkspace(ctx, catalog.OpenInput{Host: target, Root: q.Root, ProjectID: q.ProjectID, Access: access})
+		} else {
+			err = h.manager.Connect(ctx, w.ID, access)
+		}
+		if err != nil {
+			return err
+		}
+		connected = true
+		engine, err = h.manager.Engine(ctx, w.ID)
+		return err
+	})
 	if err != nil {
+		if connected {
+			_, _ = h.disconnectSSH(ctx, w)
+		}
+		var install *ssh.Installation
+		if errors.As(err, &install) {
+			return h.requestSSHInstall(q, install, target, dest)
+		}
+		if errors.Is(err, errSSHConnecting) {
+			return nil, sshFailure(err)
+		}
 		if q.Login != nil && err.Error() == "SSH authentication failed" {
 			return nil, errSSHLoginFailed
 		}
@@ -307,10 +359,7 @@ func (h *host) openSSH(ctx context.Context, q request) (object, error) {
 		return nil, sshFailure(err)
 	}
 	h.releaseSSHLogin(q.SSHLoginID)
-	if err = h.connect(ctx, w.ID); err != nil {
-		_, _ = h.disconnectSSH(ctx, w)
-		return nil, sshFailure(err)
-	}
+	h.online.Store(w.ID, engine)
 	h.sshChanged(w)
 	if !h.sshAvailable(h.manager.Connection(w.ID)) {
 		return nil, sshFailure(core.ErrOutcomeUnknown)
@@ -419,6 +468,26 @@ func sshFailure(err error) error {
 	switch {
 	case errors.Is(err, ssh.ErrPasswordRequired):
 		status, text = http.StatusPreconditionRequired, "SSH 需要密码"
+	case errors.Is(err, ssh.ErrRunnerPlatform):
+		text = "内置 qh-runner 仅支持 Linux x64 和 ARM64"
+	case errors.Is(err, ssh.ErrRunnerBundle):
+		text = "缺少内置 qh-runner，请重新安装桌面端"
+	case errors.Is(err, ssh.ErrRunnerTools):
+		text = "远端缺少 qh-runner 部署工具，请检查 coreutils 和 sha256sum"
+	case errors.Is(err, ssh.ErrRunnerChanged):
+		status, text = 409, "远端 qh-runner 已变更，请核对安装文件和摘要"
+	case errors.Is(err, ssh.ErrRunnerPath):
+		text = "无法安装 qh-runner，请检查 ~/.local/bin 权限和符号链接"
+	case errors.Is(err, ssh.ErrRunnerChecksum):
+		text = "qh-runner 校验失败，未替换远端程序"
+	case errors.Is(err, ssh.ErrRunnerUpload):
+		text = "qh-runner 传输失败，请检查连接和远端磁盘空间"
+	case errors.Is(err, ssh.ErrRunnerStartup):
+		text = "qh-runner 启动失败，请检查远端架构和执行权限"
+	case errors.Is(err, errSSHConnecting):
+		status, text = 409, "此 SSH 连接正在处理，请稍后重试"
+	case errors.Is(err, core.ErrBusy):
+		status, text = 409, "qh-runner 正在使用该目录，请先断开已有连接或检查手动服务"
 	case errors.Is(err, core.ErrConflict):
 		status, text = 409, "SSH 目标身份、仓库或协议不一致，请核对远端目录和 qh-runner 版本"
 	case errors.Is(err, core.ErrOutcomeUnknown):

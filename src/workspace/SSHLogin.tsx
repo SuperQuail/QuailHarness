@@ -6,21 +6,60 @@ import { sshDiagnostic } from './ssh'
 export type SSHAddress = { host: string; username: string; port: number }
 export type SSHLogin = { host: string; sshLoginID: string; expiresIn: number }
 type Challenge = { host: string; fingerprint: string; algorithm: string }
-type Prompt = { target: string; resolve: (answer?: string) => void }
-const PasswordContext = createContext<(target: string) => Promise<string | undefined>>(async () => undefined)
+type RunnerInstall = { token: string; host: string; root: string; arch: 'amd64' | 'arm64' }
+type Prompt = { target: string; runner?: RunnerInstall; resolve: (answer?: string) => void }
+const PromptContext = createContext<(target: string, runner?: RunnerInstall) => Promise<string | undefined>>(async () => undefined)
+type Attempt = { controller?: AbortController; error?: string }
+const ConnectionContext = createContext<{
+  bundled: boolean
+  attempts: Map<string, Attempt>
+  start: (id: string, run: (signal: AbortSignal) => Promise<void>) => boolean
+  clear: (id: string) => void
+} | null>(null)
+
+export function useSSHConnections() {
+  const connections = useContext(ConnectionContext)
+  if (!connections) throw Error('缺少 SSH 连接上下文')
+  return connections
+}
 
 // The connection panel can be replaced as the SSH epoch changes. Keep the
 // prompt above it and keep the answer out of React state and storage.
-export function SSHAuthentication({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+export function SSHAuthentication({ enabled, bundled, children }: { enabled: boolean; bundled: boolean; children: ReactNode }) {
   const active = useRef(false)
   const pending = useRef<Prompt | null>(null)
   const [prompt, setPrompt] = useState<Prompt>()
   const secret = useRef<HTMLInputElement>(null)
   const [filled, setFilled] = useState(false)
-  function ask(target: string) {
+  const running = useRef(new Map<string, AbortController>())
+  const [attempts, setAttempts] = useState(new Map<string, Attempt>())
+  function clear(id: string) {
+    if (!running.current.has(id)) setAttempts(old => {
+      const next = new Map(old)
+      next.delete(id)
+      return next
+    })
+  }
+  // Panels remount on every connection epoch. Only the owning request can
+  // finish a reconnect or publish its error to the workspace's other views.
+  function start(id: string, run: (signal: AbortSignal) => Promise<void>) {
+    if (!active.current || running.current.has(id)) return false
+    const controller = new AbortController()
+    running.current.set(id, controller)
+    setAttempts(old => new Map(old).set(id, { controller }))
+    function finish(error?: string) {
+      if (running.current.get(id) !== controller) return
+      running.current.delete(id)
+      if (error && !controller.signal.aborted) setAttempts(old => new Map(old).set(id, { error }))
+      else clear(id)
+    }
+    void run(controller.signal).then(() => finish(), e => finish((e as Error).message || 'SSH'))
+    return true
+  }
+  function ask(target: string, runner?: RunnerInstall) {
     return new Promise<string | undefined>(resolve => {
       if (!active.current || pending.current) return resolve(undefined)
-      pending.current = { target, resolve }
+      pending.current = { target, runner, resolve }
       setPrompt(pending.current)
     })
   }
@@ -33,16 +72,32 @@ export function SSHAuthentication({ enabled, children }: { enabled: boolean; chi
   }
   useLayoutEffect(() => {
     active.current = enabled
-    if (!enabled) settle()
+    if (!enabled) {
+      settle()
+      setAttempts(new Map())
+    }
     return () => {
       active.current = false
       pending.current?.resolve()
       pending.current = null
+      for (const controller of running.current.values()) controller.abort()
+      running.current.clear()
     }
   }, [enabled])
-  return <PasswordContext value={ask}>
-    {children}
-    {enabled && prompt && <Dialog title="输入 SSH 密码" className="max-w-[26rem]" onClose={() => settle()}>
+  return <PromptContext value={ask}>
+    <ConnectionContext value={{ bundled, attempts, start, clear }}>{children}</ConnectionContext>
+    {enabled && prompt?.runner && <Dialog title="安装远端 Runner" className="max-w-[28rem]" onClose={() => settle()}>
+      <div className="grid min-w-0 gap-3 text-sm wrap-anywhere">
+        <p className="font-medium">{prompt.target} · Linux {prompt.runner.arch === 'amd64' ? 'x64' : 'ARM64'}</p>
+        <p>将 qh-runner 安装到远端 <code>~/.local/bin/.qh-runners</code>，以后按需更新，保留旧版本。</p>
+        <p className="select-text rounded-md bg-neutral-50 p-2">{prompt.runner.root}</p>
+        <Actions>
+          <Button data-autofocus onClick={() => settle()}>取消</Button>
+          <Button variant="primary" onClick={() => settle('confirm')}>安装并连接</Button>
+        </Actions>
+      </div>
+    </Dialog>}
+    {enabled && prompt && !prompt.runner && <Dialog title="输入 SSH 密码" className="max-w-[26rem]" onClose={() => settle()}>
       <form className="grid min-w-0 gap-3" autoComplete="off" onSubmit={e => {
         e.preventDefault()
         if (secret.current?.value) settle(secret.current.value)
@@ -58,21 +113,33 @@ export function SSHAuthentication({ enabled, children }: { enabled: boolean; chi
         </Actions>
       </form>
     </Dialog>}
-  </PasswordContext>
+  </PromptContext>
 }
 
 // Only the explicit authentication challenge can prompt. An unknown result,
 // rejected secret or other transport failure never resends a request.
 export function useSSHRequest() {
-  const ask = useContext(PasswordContext)
-  return async function request<T>(op: 'sshLogin' | 'open' | 'reconnect', fields: Record<string, unknown> & { login?: object }, target: string, signal?: AbortSignal) {
+  const ask = useContext(PromptContext)
+  async function authenticate<T>(op: 'sshLogin' | 'open' | 'reconnect', fields: Record<string, unknown> & { login?: object }, target: string, signal?: AbortSignal) {
     try { return await call<T>(op, fields, signal) }
     catch (e) {
-      if (!(e instanceof HostError) || e.status !== 428 || !target || signal?.aborted) throw e
+      if (!(e instanceof HostError) || e.status !== 428 || !target || fields.sshLoginID || signal?.aborted) throw e
       const answer = await ask(target)
       if (!answer || signal?.aborted) return
       return call<T>(op, { ...fields, login: { ...fields.login, password: answer } }, signal)
     }
+  }
+  return async function request<T>(op: 'sshLogin' | 'open' | 'reconnect', fields: Record<string, unknown> & { login?: object }, target: string, signal?: AbortSignal) {
+    const result = await authenticate<T | { runnerInstall: RunnerInstall }>(op, fields, target, signal)
+    if (!result || typeof result !== 'object' || !('runnerInstall' in result)) return result as T | undefined
+    const offer = result.runnerInstall
+    const approved = op !== 'sshLogin' && !fields.manualRunner && offer.host === target && (!fields.root || offer.root === fields.root) &&
+      !signal?.aborted && await ask(target, offer) === 'confirm'
+    if (!approved || signal?.aborted) {
+      await call('sshInstall', { token: offer.token, decision: 'cancel' }).catch(() => {})
+      return
+    }
+    return call<T>('sshInstall', { token: offer.token, decision: 'confirm' }, signal)
   }
 }
 

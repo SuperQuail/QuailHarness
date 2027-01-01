@@ -94,15 +94,12 @@ async function run() {
     ]) {
       await page.goto('about:blank')
       await page.goto(url)
-      await page.locator('#titlebar').waitFor()
+      await page.getByRole('heading', { name: 'QuailHarness' }).waitFor()
+      assert.equal(await page.locator('dialog, #titlebar, #composer').count(), 0)
+      assert.ok(await page.evaluate(() => !localStorage.length && !sessionStorage.length))
       assert.equal(calls.length, 0)
       assert.equal(await page.evaluate(() => window.approvalOptions.length), 0)
     }
-    // The ordinary desktop persists preferences in this isolated browser context.
-    await page.evaluate(() => {
-      localStorage.clear()
-      sessionStorage.clear()
-    })
     async function open(overrides = {}, status = 200, type = 'application/json') {
       calls = []
       payload = { ...fixture, expires_at: new Date(Date.now() + 60000).toISOString(), ...overrides }

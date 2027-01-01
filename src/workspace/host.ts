@@ -3,6 +3,7 @@ import type { Mode, Permission } from '../lib/preferences'
 // The token is only ever the second fragment segment: #workbench/<token>,
 // #workbench/<token>/native, #workbench/<token>/settings/<section>. Never log or send it elsewhere.
 const page = /^#workbench(?:\/([^/?#]*))?(?:\/([^?#]*))?/.exec(location.hash)
+export const hosted = /^https?:$/.test(location.protocol) && /^#workbench(?:\/|$)/.test(location.hash)
 export const token = page?.[1] ?? ''
 /** Route below the token, such as native, native-settings/model or settings/model. */
 export const hostRoute = page?.[2] ?? ''
@@ -86,6 +87,7 @@ export type Bootstrap = {
   directoryPicker?: boolean
   sshEnabled?: boolean
   sshConfigurable?: boolean
+  sshBundled?: boolean
   cloneEnabled?: boolean
   projects: { id: string; name: string; defaultWorkspaceID: string; version: number }[]
   workspaces: Space[]

@@ -69,7 +69,7 @@ export function ModelPicker({
 }
 
 export function General({ prefs, update, models, selected, onSelect }: Props & ModelChoice) {
-  const { shellStatus, hosted } = useHostDocument()
+  const { shellStatus } = useHostDocument()
   const shell = prefs.windowsShell ?? shellStatus?.shell ?? 'git-bash'
   return (
     <>
@@ -96,7 +96,7 @@ export function General({ prefs, update, models, selected, onSelect }: Props & M
           onValueChange={(value) => update({ sendKey: value === 'Enter' ? 'Enter' : 'Ctrl + Enter' })}
         />
       </SettingRow>
-      {(!hosted || shellStatus) && <SettingRow htmlFor="windowsShell" label="Windows 命令环境">
+      {shellStatus && <SettingRow htmlFor="windowsShell" label="Windows 命令环境">
         <div className="flex min-w-0 flex-1 flex-col items-end gap-1">
           <Select
             className={selectWidth}
@@ -165,7 +165,7 @@ export function Permissions({ prefs, update, models, selected, onSelect }: Props
   const ask = useConfirmation()
   const host = useHostDocument()
   const max = host.maxPermission
-  const ceiling = host.hosted ? permissionCeiling(max) : tiers
+  const ceiling = permissionCeiling(max)
   const stored = prefs.permission
   const issue = approvalModelIssue(selected, models, host.demo)
   async function select(permission: Permission) {
@@ -296,7 +296,7 @@ export function Voice({ prefs, update, models, add }: Props & { models: ModelOpt
       </h3>
       <SettingRow label="识别服务" htmlFor="asrAdapter">
         <Select id="asrAdapter" label="识别服务" className={selectWidth} value={prefs.asrAdapter}
-          disabled={!adapters.length} placeholder={host.hosted ? '暂无可用服务' : '请连接工作台'}
+          disabled={!adapters.length} placeholder="暂无可用服务"
           options={adapters.length ? [{ value: '', label: '未启用' }, ...adapters.map(a => ({ value: a.id, label: a.name }))] : []}
           onValueChange={asrAdapter => update({ asrAdapter })} />
       </SettingRow>

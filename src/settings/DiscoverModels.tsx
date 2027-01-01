@@ -3,7 +3,6 @@ import { RefreshCw } from 'lucide-react'
 import { Actions, Button, Checkbox, Dialog, ScrollArea, SearchInput, Select } from '@quail/ui'
 import { discoverModels, type Connection } from '../lib/discovery'
 import type { Model, ModelDetail, ModelKind } from '../lib/models'
-import { uid } from '../lib/storage'
 import { modelKindOptions } from './ModelForm'
 
 type Props = {
@@ -44,7 +43,7 @@ export function capabilityUpdate(saved: Model, detail: ModelDetail) {
 function importedModel(detail: ModelDetail, kind: ModelKind): Model {
   const chat = kind === 'chat'
   return {
-    id: uid(),
+    id: crypto.randomUUID(),
     request: detail.id,
     name: detail.name ?? '',
     kind,
@@ -59,10 +58,7 @@ function importedModel(detail: ModelDetail, kind: ModelKind): Model {
   }
 }
 
-function failure(err: unknown, hosted?: boolean) {
-  if (hosted) return err instanceof Error && err.message ? err.message : '获取失败，请稍后重试。'
-  if (err instanceof TypeError) return '连接失败，请检查服务地址、网络和跨域设置。'
-  if (err instanceof SyntaxError) return '服务未返回 JSON，请检查 Base URL。'
+function failure(err: unknown) {
   return err instanceof Error && err.message ? err.message : '获取失败，请稍后重试。'
 }
 
@@ -95,7 +91,7 @@ export function DiscoverModels({ connection, existing, chatOnly, onClose, onAdd,
       })
       .catch((err) => {
         if (controller.signal.aborted) return
-        setError(failure(err, connection.hosted))
+        setError(failure(err))
       })
       .finally(() => window.clearTimeout(timeout))
     return () => {
@@ -171,7 +167,7 @@ export function DiscoverModels({ connection, existing, chatOnly, onClose, onAdd,
               const added = !!saved
               const kind = kindOf(m)
               const levels = m.reasoningLevels
-              const changes = connection.hosted && saved?.kind === 'chat' && kind === 'chat'
+              const changes = saved?.kind === 'chat' && kind === 'chat'
                 ? capabilityUpdate(saved, m).changes : []
               const canUpdate = saved?.kind === 'chat' && kind === 'chat' && !!levels?.length &&
                 !(saved.overrides?.includes('reasoning') && !saved.reasoning) &&

@@ -3,8 +3,7 @@ import { Bot, Check, ChevronRight, Circle, CircleDot, ListChecks, PanelRight } f
 import { Button, IconButton, Tabs, cn } from '@quail/ui'
 import { WorkspacePanel } from './WorkspacePanels'
 import type { AgentTask, TodoPlan } from './host'
-import { agentIcon, agentName, AgentTaskRow } from './RunActivity'
-import type { Session } from './types'
+import { AgentTaskRow } from './RunActivity'
 import type { usePanel } from './usePanel'
 
 export function Inspector({ panel, children }: { panel: ReturnType<typeof usePanel>; children: ReactNode }) {
@@ -49,7 +48,7 @@ type TaskListProps = {
   todoPlan?: TodoPlan | null
   openAgent: (taskID?: string) => void
   openAside?: (taskID: string) => void
-} | { agents: Session['tasks']; todoPlan?: never; openAgent?: never; openAside?: never }
+}
 
 export function TaskList({ agents, todoPlan, openAgent, openAside }: TaskListProps) {
   const [selected, setSelected] = useState<'todo' | 'agents'>()
@@ -74,25 +73,14 @@ export function TaskList({ agents, todoPlan, openAgent, openAside }: TaskListPro
         {items.length > 0 && <Checklist items={items} />}
       </section>
       <section role="tabpanel" aria-label="AGENTS" tabIndex={0} hidden={page !== 'agents'} className="h-full overflow-auto p-4">
-        {openAgent && agents.length > 0 && <Button variant="ghost" size="sm" aria-label="查看全部子 Agent"
+        {agents.length > 0 && <Button variant="ghost" size="sm" aria-label="查看全部子 Agent"
           className="-mx-2 mb-1 gap-1.5 text-xs text-muted hover:text-ink" onClick={() => openAgent()}>
           全部委派<ChevronRight aria-hidden size={13} />
         </Button>}
-        {openAgent ? agents.map(a => (
+        {agents.map(a => (
           <AgentTaskRow key={a.id} item={a} open={() => openAgent(a.taskID)}
             openAside={openAside && (() => openAside(a.taskID))} />
-        )) : agents.length > 0 && (
-          <ul>
-            {agents.map(({ name, summary }) => {
-              const Icon = agentIcon(name)
-              return <li key={summary} className="flex h-7 items-center gap-2 text-[13px]">
-                <Icon aria-hidden size={14} className="shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate" title={summary}>{summary}</span>
-                <span className="shrink-0 text-xs text-muted">{agentName(name)}</span>
-              </li>
-            })}
-          </ul>
-        )}
+        ))}
       </section>
     </div>
   </>

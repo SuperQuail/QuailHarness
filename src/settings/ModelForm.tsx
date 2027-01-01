@@ -3,9 +3,7 @@ import { Brain, Image, RotateCcw, Wrench } from 'lucide-react'
 import { Actions, Button, Dialog, Field, Input, Select, cn } from '@quail/ui'
 import { capabilityFields, capabilityOverrides, kinds, type Model, type ModelDetail, type ModelKind, type Provider } from '../lib/models'
 import { modelHints } from '../lib/discovery'
-import { hostedSettings } from '../lib/hostSettings'
 import { effortLabel, supportedLevels } from '../lib/reasoning'
-import { uid } from '../lib/storage'
 import { useSettingsCloseGuard } from './useSettingsCloseGuard'
 
 export const modelKindOptions = Object.entries(kinds).map(([value, label]) => ({ value, label }))
@@ -45,7 +43,7 @@ function capabilityValues(draft: Draft) {
 function useModelHints(provider: Provider | undefined, request: string) {
   const [result, setResult] = useState<{ key: string; detail: ModelDetail }>()
   const { id, protocol, url, preset } = provider ?? {}
-  const key = hostedSettings && id && protocol && url && request ? JSON.stringify([id, protocol, url, preset, request]) : ''
+  const key = id && protocol && url && request ? JSON.stringify([id, protocol, url, preset, request]) : ''
   useEffect(() => {
     if (!key || !id || !protocol || !url) return
     const controller = new AbortController()
@@ -169,7 +167,7 @@ export function ModelForm({ providers, voice, chatOnly, isDefault, draft: raw, s
     if (limits.context && limits.output && limits.output > limits.context)
       return fail('最大输出不能超过上下文上限', 'output')
     const model: Model = {
-      id: current?.id ?? uid(),
+      id: current?.id ?? crypto.randomUUID(),
       enabled: current?.enabled ?? true,
       request,
       route: chat && request === current?.request ? current.route : undefined,
@@ -182,7 +180,6 @@ export function ModelForm({ providers, voice, chatOnly, isDefault, draft: raw, s
       reasoningLevels: chat && draft.reasoning
         ? draft.reasoningLevels.filter((level) => levels.includes(level))
         : undefined,
-      example: false,
       ...limits,
     }
     if (isDefault && !chat && !confirmed) {

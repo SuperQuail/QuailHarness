@@ -77,7 +77,7 @@ async function run() {
         case 'botSnapshot': return route.fulfill({ json: { botMessages: [], items: [] } })
         case 'messages':
           assert.equal(q.limit, 100)
-          return route.fulfill({ json: { latest: true, runID: '', state: 'Idle', version: 1, session, messages: [] } })
+          return route.fulfill({ json: { latest: true, runID: '', state: 'Idle', version: 1, cursor: 0, session, messages: [] } })
         case 'settingsGet': return route.fulfill({ json: settings })
         case 'settingsSave':
           assert.equal(q.version, settings.version)

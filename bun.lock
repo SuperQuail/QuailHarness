@@ -3,11 +3,10 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "quail-harness-desktop-prototype",
+      "name": "quail-harness-desktop",
       "dependencies": {
         "@lobehub/icons-static-svg": "1.107.0",
         "@quail/ui": "file:packages/ui",
-        "clsx": "2.1.1",
         "highlight.js": "^11.11.1",
         "lucide-react": "1.91.0",
         "motion": "12.43.0",
@@ -15,7 +14,6 @@
         "react-dom": "19.3.1",
         "react-markdown": "^10.1.0",
         "remark-gfm": "^4.0.1",
-        "tailwind-merge": "3.6.0",
       },
       "devDependencies": {
         "@tailwindcss/vite": "4.3.3",

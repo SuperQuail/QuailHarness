@@ -87,6 +87,9 @@ func run() error {
 	if o.Assets, err = embeddedAssets(); err != nil {
 		return errors.New("无法读取内置前端")
 	}
+	if o.SSHRunners, err = embeddedRunners(); err != nil {
+		return errors.New("无法读取内置 Linux Runner")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

@@ -289,13 +289,16 @@ func (m *Manager) remoteSlot(ctx context.Context, w Workspace, repo string, s *s
 	if err == nil {
 		err = m.validateTransport(w, repo, r)
 	}
-	if err == nil {
-		err = ctx.Err()
-	}
 	if err != nil {
 		return m.failRemote(w, s, err)
 	}
 	m.mu.Lock()
+	// A revocation cancels dials before taking this same lock to fence
+	// writes. A late transport must never bind after that boundary.
+	if err = ctx.Err(); err != nil {
+		m.mu.Unlock()
+		return m.failRemote(w, s, err)
+	}
 	m.bindLocked(w, repo, s, r, mode)
 	m.mu.Unlock()
 	m.changed(w)
@@ -320,7 +323,7 @@ func (m *Manager) failRemote(w Workspace, s *slot, err error) error {
 }
 
 // RequestRemoteStops revokes all current directory grants at one admission
-// boundary. The host serializes explicit connects with this call. It then
+// boundary. The host cancels in-progress connects before this call. It then
 // calls Disconnect independently for each workspace to collect exit receipts.
 // Do not acquire a slot lock or invoke host callbacks while fencing writes.
 func (m *Manager) RequestRemoteStops() {

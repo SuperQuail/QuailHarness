@@ -80,7 +80,7 @@ node tests/native-live/startup.cjs 1 ./dist ./local-overlay.json
 
 | 输出项 | 测量口径 |
 |---|---|
-| `process_start` | Windows 进程创建时间为 0 ms，含恢复挂起前的 Job 绑定时间。其余宿主事件参见[启动追踪](../../docs/02-architecture/app-api.md#启动追踪) |
+| `process_start` | Windows 进程创建时间为 0 ms，含恢复挂起前的 Job 绑定时间。其余宿主事件参见[启动追踪](../../docs/development.md#启动追踪) |
 | `window_created`、`window_shown`、`visible` | 窗口对象创建、主窗显示消息、隔离桌面首次枚举到主进程唯一可见的目标 Wails 窗口。用 `visible` 对照 500 ms |
 | `first_paint`、`composer_ready`、`interactive` | 宿主收到 React 挂载后双帧回调、输入区可编辑、首页依赖就绪且无阻挡的标记。首绘为绘制机会估计，未采集显示器像素 |
 | `input`、`send_enabled`、`home` | UIA 写入并回读草稿、确认「发送」可见且启用。没有发出消息。`home` 取可见、首绘、可操作、实际输入和可发的最晚值，含自动化往返。另列 `uia_find_entry`、`uia_set_value`、`uia_read_value`、`uia_find_send` 的分段耗时 |

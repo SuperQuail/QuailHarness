@@ -105,6 +105,15 @@ func reply(id string, value any, err error) response {
 	return response{ID: id, Data: b, Error: errorCode(err)}
 }
 func serve(ctx context.Context, roots map[string]*service, c net.Conn) {
+	serveConnection(ctx, c, func(root string) (*service, error) {
+		if s := roots[root]; s != nil {
+			return s, nil
+		}
+		return nil, core.ErrDenied
+	})
+}
+
+func serveConnection(ctx context.Context, c net.Conn, resolve func(string) (*service, error)) {
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
@@ -130,9 +139,9 @@ func serve(ctx context.Context, roots map[string]*service, c net.Conn) {
 	if readFrame(c, &first) != nil || first.Method != "hello" || first.Hello == nil || first.ID == "" || len(first.ID) > 128 {
 		return
 	}
-	s := roots[first.Hello.Root]
-	if s == nil {
-		send(reply(first.ID, nil, core.ErrDenied))
+	s, err := resolve(first.Hello.Root)
+	if err != nil {
+		send(reply(first.ID, nil, err))
 		return
 	}
 	l, m, err := s.attach(*first.Hello, c)

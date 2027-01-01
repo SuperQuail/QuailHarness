@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"regexp"
@@ -19,7 +20,11 @@ import (
 	"github.com/superquail/quailharness/internal/sshtarget"
 )
 
-type Config struct{ Host, Root, NodeID, Identity string }
+type Config struct {
+	Host, Root, NodeID, Identity string
+	// Only trusted desktop builds supply the Linux executables.
+	Runners fs.FS
+}
 type Client struct {
 	cfg    Config
 	meta   hello
@@ -59,6 +64,7 @@ type process struct {
 	io.Writer
 	cmd  *exec.Cmd
 	diag *diagnostic
+	once sync.Once
 }
 
 // Match only known categories. Never return ssh stderr or the alias.
@@ -102,12 +108,16 @@ func (d *diagnostic) Write(p []byte) (int, error) {
 }
 
 func (p *process) Close() error {
-	_ = p.cmd.Process.Kill()
-	_ = p.cmd.Wait()
+	p.once.Do(func() {
+		_ = p.cmd.Process.Kill()
+		_ = p.cmd.Wait()
+	})
 	return nil
 }
-func start(host string) (io.ReadWriteCloser, error) {
-	return startProcess(hostexec.Command("ssh", arguments(host)...), false)
+func start(cfg Config) (io.ReadWriteCloser, error) {
+	args := arguments(cfg.Host)
+	args[len(args)-1] = cfg.command()
+	return startProcess(hostexec.Command("ssh", args...), false)
 }
 
 func startProcess(cmd *exec.Cmd, passwordAttempt bool) (io.ReadWriteCloser, error) {
@@ -129,10 +139,10 @@ func startProcess(cmd *exec.Cmd, passwordAttempt bool) (io.ReadWriteCloser, erro
 	if cmd.Start() != nil {
 		return nil, errors.New("OpenSSH client could not start")
 	}
-	return &process{out, in, cmd, diag}, nil
+	return &process{Reader: out, Writer: in, cmd: cmd, diag: diag}, nil
 }
 func Dial(ctx context.Context, cfg Config) (*Client, error) {
-	c, err := dial(ctx, cfg, func() (io.ReadWriteCloser, error) { return start(cfg.Host) })
+	c, err := dial(ctx, cfg, func() (io.ReadWriteCloser, error) { return start(cfg) })
 	if errors.Is(err, ErrPasswordRequired) && checkPasswordRoute(ctx, passwordArguments(cfg.Host)) != nil {
 		// Do not invite the user to enter a secret for a proxy or key-only alias.
 		return nil, errAuth
@@ -172,6 +182,15 @@ func (c *Client) Reconnect(ctx context.Context) error {
 	return c.handshake(ctx, conn)
 }
 func (c *Client) handshake(ctx context.Context, conn io.ReadWriteCloser) error {
+	if c.cfg.Runners != nil {
+		if err := c.prepare(ctx, conn); err != nil {
+			return err
+		}
+	}
+	return c.hello(ctx, conn)
+}
+
+func (c *Client) hello(ctx context.Context, conn io.ReadWriteCloser) error {
 	l := &link{conn: conn, done: make(chan struct{}), pending: make(map[string]chan response), send: make(chan []byte)}
 	go l.read()
 	go l.write()

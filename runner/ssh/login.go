@@ -163,9 +163,13 @@ func (s *LoginSession) Close() error {
 	return nil
 }
 
-// Dial starts only the fixed bridge. A runner rejection leaves the SSH login
+// Dial starts only the fixed bridge or desktop bootstrap. A rejection leaves the SSH login
 // available for another root. Cancellation tears down even a stalled SSH request.
 func (s *LoginSession) Dial(ctx context.Context, cfg Config) (*Client, error) {
+	return s.dial(ctx, cfg, nil)
+}
+
+func (s *LoginSession) dial(ctx context.Context, cfg Config, install *Installation) (*Client, error) {
 	if cfg.Host != s.target || cfg.NodeID != sshtarget.Node(s.target) || !validWorkspace(cfg) {
 		return nil, core.ErrInvalid
 	}
@@ -185,13 +189,27 @@ func (s *LoginSession) Dial(ctx context.Context, cfg Config) (*Client, error) {
 	s.busy = true
 	s.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	timeout := 25 * time.Second
+	if cfg.Runners != nil {
+		timeout = 150 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { client.Close() })
 	c := newClient(cfg)
-	bridge, err := startBridge(client)
-	if err == nil {
-		err = c.handshake(ctx, bridge)
+	var bridge *directBridge
+	var err error
+	if install != nil {
+		bridge = install.conn.(*directBridge)
+		err = install.install(ctx, c)
+	} else {
+		bridge, err = startBridge(client, cfg.command())
+		if err == nil {
+			err = c.handshake(ctx, bridge)
+			if pending, ok := err.(*Installation); ok {
+				pending.login = s
+			}
+		}
 	}
 	stop()
 	s.mu.Lock()
@@ -240,14 +258,14 @@ func (b *directBridge) Close() error {
 	return b.session.Close()
 }
 
-func startBridge(client *gossh.Client) (*directBridge, error) {
+func startBridge(client *gossh.Client, command string) (*directBridge, error) {
 	session, err := client.NewSession()
 	if err != nil {
 		return nil, errBridge
 	}
 	in, inErr := session.StdinPipe()
 	out, outErr := session.StdoutPipe()
-	if inErr != nil || outErr != nil || session.Start(bridgeCommand) != nil {
+	if inErr != nil || outErr != nil || session.Start(command) != nil {
 		session.Close()
 		return nil, errBridge
 	}

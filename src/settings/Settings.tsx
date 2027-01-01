@@ -4,43 +4,33 @@ import {
   Box,
   MessageSquareText,
   Mic,
-  Radio,
   SlidersHorizontal,
   Terminal,
   Users,
   type LucideIcon,
 } from 'lucide-react'
 import { Button, IconButton, OverlayScrollbar, ScrollArea, SearchInput, cn } from '@quail/ui'
-import { cleanCatalog, initialCatalog, modelOptions, type Catalog } from '../lib/models'
+import { modelOptions, type Catalog } from '../lib/models'
 import {
   defaults,
   isSubAgent,
-  keys,
   permissions,
   publicConfig,
-  readPreferences,
   type ChangePreferences,
-  type Preferences,
-  type PublicConfig,
   type Section,
 } from '../lib/preferences'
 import {
-  catalogKey,
   clampPermission,
-  currentHostDocument,
   editHostSettings,
   flushProviderDraft,
-  hostedSettings,
   reloadHostSettings,
   saveConfirmedPermission,
   saveHostCatalog,
   useHostDocument,
   type HostedProviderConfig,
 } from '../lib/hostSettings'
-import { store } from '../lib/storage'
 import { settingsPrefix, standalone } from '../lib/windows'
 import { Agents } from './Agents'
-import { Channels } from './Channels'
 import { Environment } from './Environment'
 import { General, Conversation, Permissions, Voice } from './Preferences'
 import { Providers } from './Providers'
@@ -57,44 +47,19 @@ const sections: { id: Section; name: string; terms: string; icon: LucideIcon }[]
     terms: '角色 成员 智能体 提示词 技能 工具权限 子 Agent 权限上限 对话模型 思考等级 推理强度 reasoning effort',
   },
   { id: 'environment', name: '执行环境', icon: Terminal, terms: '本机 命令 自动发现 工具 检测 路径 额外搜索路径 可信目录 授权 PATH 环境变量 Go Node npm Python Git 快照 系统缓存 并行 并发 排队 全局上限' },
-  {
-    id: 'platform',
-    name: 'Bot',
-    icon: Radio,
-    terms: '消息平台 渠道 机器人 QQ Telegram Discord 飞书 钉钉',
-  },
 ]
 function sectionFor(id: string) {
   return sections.find((s) => s.id === id) || sections[0]
 }
-function readCatalog() {
-  try {
-    const saved = localStorage.getItem(keys.models)
-    if (saved) return { catalog: cleanCatalog(JSON.parse(saved)), issue: '' }
-  } catch {
-    return { catalog: initialCatalog, issue: '原有模型配置读取失败，当前显示示例。' }
-  }
-  return { catalog: initialCatalog, issue: '' }
-}
 const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, '')
 const emptyCatalog: Catalog = { providers: [], defaultModel: '' }
 
-// A window over a real host never reads or writes the prototype's local
-// storage: every value here is the host document, and every edit is a
-// versioned host write.
-type Demo = { prefs: Preferences; catalog: Catalog; issue: string }
-function readDemo(): Demo {
-  return { prefs: readPreferences(), ...readCatalog() }
-}
+type Props = { visible: boolean; onBack: () => void }
 
-type Props = { visible: boolean; onBack: () => void; onConfig: (config: PublicConfig) => void }
-
-export function Settings({ visible, onBack, onConfig }: Props) {
+export function Settings({ visible, onBack }: Props) {
   const host = useHostDocument()
   const [active, setActive] = useState(() => sectionFor(location.hash.slice(settingsPrefix.length)))
   const [query, setQuery] = useState('')
-  const [demo, setDemo] = useState<Demo | null>(() => (hostedSettings ? null : readDemo()))
-  const [failed, setFailed] = useState(false)
   const [voiceRequest, setVoice] = useState(false)
   const [requestedId] = useState(() => new URLSearchParams(location.search).get('role') ?? undefined)
   const lookup = useRef<HTMLInputElement>(null)
@@ -140,87 +105,44 @@ export function Settings({ visible, onBack, onConfig }: Props) {
       window.removeEventListener('keydown', shortcut)
     }
   }, [navigate, visible])
-  const prefs = host.hosted ? (host.document?.preferences ?? defaults) : (demo?.prefs ?? defaults)
-  const catalog = host.hosted ? (host.document?.catalog ?? emptyCatalog) : (demo?.catalog ?? initialCatalog)
-  const issue = host.hosted ? '' : (demo?.issue ?? '')
+  const prefs = host.document?.preferences ?? defaults
+  const catalog = host.document?.catalog ?? emptyCatalog
   const config = useMemo(
     () => publicConfig({ ...prefs, models: modelOptions(catalog), defaultModel: catalog.defaultModel }),
     [prefs, catalog],
   )
-  useEffect(() => {
-    if (hostedSettings) return
-    onConfig(config)
-    const saved = [
-      store(keys.preferences, prefs),
-      store(keys.public, config),
-      store(keys.font, prefs.fontSize),
-    ]
-    setFailed(!saved.every(Boolean))
-  }, [config, prefs, onConfig])
   const max = host.maxPermission
   const update: ChangePreferences = (patch) => {
     const next = { ...patch }
     // Preserve unchanged limits when editing a role under a stricter host.
     // New grants are still capped here and again by the runtime.
-    if (host.hosted) {
-      if (next.permission === '自动审批' || next.permission === '完全权限') {
-        if (next.permission !== clampPermission(next.permission, max)) return
-        void saveConfirmedPermission(next.permission).catch(() => { /* The host notice reports the failure. */ })
-        return
-      }
-      if (next.permission) next.permission = clampPermission(next.permission, max)
-      if (next.roles)
-        next.roles = next.roles.map((role) => {
-          const previous = prefs.roles.find((r) => r.id === role.id)
-          if (!role.limit || role.limit === previous?.limit) return role
-          return { ...role, limit: clampPermission(role.limit, max) }
-        })
-      editHostSettings((document) => ({
-        ...document,
-        preferences: { ...document.preferences, ...next },
-      }))
+    if (next.permission === '自动审批' || next.permission === '完全权限') {
+      if (next.permission !== clampPermission(next.permission, max)) return
+      void saveConfirmedPermission(next.permission).catch(() => { /* The host notice reports the failure. */ })
       return
     }
-    setDemo((old) => (old ? { ...old, prefs: { ...old.prefs, ...next } } : old))
+    if (next.permission) next.permission = clampPermission(next.permission, max)
+    if (next.roles)
+      next.roles = next.roles.map((role) => {
+        const previous = prefs.roles.find((r) => r.id === role.id)
+        if (!role.limit || role.limit === previous?.limit) return role
+        return { ...role, limit: clampPermission(role.limit, max) }
+      })
+    editHostSettings((document) => ({
+      ...document,
+      preferences: { ...document.preferences, ...next },
+    }))
   }
-  function changeCatalog(next: Catalog) {
-    if (hostedSettings) {
-      // A provider write already committed this catalog; a plain catalog change
-      // joins the same save queue, and an identical one is not written twice.
-      try {
-        const clean = cleanCatalog(next)
-        const live = currentHostDocument()
-        if (live && catalogKey(clean) === catalogKey(live.catalog)) return
-        editHostSettings((document) => ({ ...document, catalog: clean }))
-      } catch {
-        /* The provider form reports invalid catalogs itself. */
-      }
-      return
-    }
-    const clean = cleanCatalog(next)
-    setDemo((old) =>
-      old
-        ? {
-            ...old,
-            catalog: clean,
-            issue: store(keys.models, clean) ? '' : '模型配置仅在当前窗口生效。',
-          }
-        : old,
-    )
+  function selectModel(field: 'toolModel' | 'approvalModel', id: string) {
+    if ((catalog[field] ?? '') === id) return
+    editHostSettings((document) => ({ ...document, catalog: { ...document.catalog, [field]: id } }))
   }
-  const providerHost = useMemo<HostedProviderConfig | undefined>(
-    () =>
-      host.hosted
-        ? {
-            configured: host.configured,
-            signedIn: host.signedIn,
-            demo: host.demo,
-            temporarySecrets: host.temporarySecrets,
-            save: saveHostCatalog,
-          }
-        : undefined,
-    [host.hosted, host.configured, host.signedIn, host.demo, host.temporarySecrets],
-  )
+  const providerHost = useMemo<HostedProviderConfig>(() => ({
+    configured: host.configured,
+    signedIn: host.signedIn,
+    demo: host.demo,
+    save: saveHostCatalog,
+  }), [host.configured, host.signedIn, host.demo])
   const chat = config.models.filter((m) => m.kind === 'chat')
   const filter = normalize(query)
   const matches = sections.filter((s) => {
@@ -234,12 +156,12 @@ export function Settings({ visible, onBack, onConfig }: Props) {
   })
   const pages = {
     general: <General prefs={prefs} update={update} models={chat} selected={catalog.toolModel ?? ''}
-      onSelect={(toolModel) => changeCatalog({ ...catalog, toolModel })} />,
+      onSelect={(toolModel) => selectModel('toolModel', toolModel)} />,
     context: (
       <>
         <Conversation prefs={prefs} update={update} model={chat.find((m) => m.id === catalog.defaultModel)} />
         <Permissions prefs={prefs} update={update} models={chat} selected={catalog.approvalModel ?? ''}
-          onSelect={(approvalModel) => changeCatalog({ ...catalog, approvalModel })} />
+          onSelect={(approvalModel) => selectModel('approvalModel', approvalModel)} />
       </>
     ),
     voice: (
@@ -254,32 +176,23 @@ export function Settings({ visible, onBack, onConfig }: Props) {
       />
     ),
     model: (
-      <>
-        {issue && (
-          <p role="alert" className="mb-3 text-xs text-muted">
-            {issue}
-          </p>
-        )}
-        <Providers
-          active={active.id === 'model' && visible}
-          presets={host.presets}
-          hostedConfig={providerHost}
-          catalog={catalog}
-          onChange={changeCatalog}
-          voiceRequest={voiceRequest}
-          onVoiceDone={(id) => {
-            if (id) update({ tts: id })
-            setVoice(false)
-            navigate('voice')
-          }}
-        />
-      </>
+      <Providers
+        active={active.id === 'model' && visible}
+        presets={host.presets}
+        hostedConfig={providerHost}
+        catalog={catalog}
+        voiceRequest={voiceRequest}
+        onVoiceDone={(id) => {
+          if (id) update({ tts: id })
+          setVoice(false)
+          navigate('voice')
+        }}
+      />
     ),
     agent: <Agents prefs={prefs} update={update} models={chat} requestedId={requestedId} />,
-    environment: <Environment active={active.id === 'environment' && visible} prefs={prefs} update={update} />,
-    platform: <Channels />,
+    environment: <Environment active={active.id === 'environment' && visible} prefs={prefs} />,
   }
-  if (hostedSettings && !host.document) {
+  if (!host.document) {
     return (
       <div
         hidden={!visible}
@@ -311,7 +224,7 @@ export function Settings({ visible, onBack, onConfig }: Props) {
               <ArrowLeft size={17} />
             </IconButton>
             <h1 className="text-base font-semibold">设置</h1>
-            {host.hosted && (host.saving || host.dirty) && (
+            {(host.saving || host.dirty) && (
               <span role="status" className="ml-auto text-xs text-muted">
                 {host.saving ? '保存中…' : '未保存'}
               </span>
@@ -358,17 +271,12 @@ export function Settings({ visible, onBack, onConfig }: Props) {
           className="h-full overflow-y-auto bg-white px-[clamp(22px,3.8vw,54px)] pt-6 pb-12 [scrollbar-width:none] forced-colors:[scrollbar-width:auto] max-[600px]:px-4 max-[600px]:pt-4"
         >
           {leaveError && !host.notice && <p role="alert" className="mb-3 text-sm text-red-700">{leaveError}</p>}
-          {host.hosted && host.notice && (
+          {host.notice && (
             <p role="alert" className="mb-3 flex flex-wrap items-center gap-2 text-xs">
               {host.notice}
               <Button size="sm" variant="ghost" onClick={() => void reloadHostSettings()}>
                 重新载入
               </Button>
-            </p>
-          )}
-          {failed && (
-            <p role="alert" className="mb-3 text-xs">
-              浏览器未允许本地存储，设置仅在当前窗口生效。
             </p>
           )}
           {sections.map(({ id }) => (

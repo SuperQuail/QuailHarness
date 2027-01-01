@@ -16,7 +16,7 @@ import (
 var ErrInvalid = errors.New("不支持的窗口操作")
 
 // sections are the only settings pages a request may bring to the front.
-var sections = []string{"general", "context", "model", "voice", "agent", "environment", "platform"}
+var sections = []string{"general", "context", "model", "voice", "agent", "environment"}
 
 // Section validates one settings page name. An empty name opens the first page.
 func Section(name string) (string, error) {

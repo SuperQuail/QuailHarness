@@ -69,7 +69,13 @@ func (h *host) loginSSH(ctx context.Context, q request) (object, error) {
 	if !ok {
 		return nil, &sshProblem{400, "请检查 SSH 主机地址、端口和用户名", core.ErrInvalid}
 	}
-	if len(h.sshLogins) >= 8 {
+	logins := len(h.sshLogins)
+	for dest := range h.sshAttempts {
+		if dest.root == "" {
+			logins++
+		}
+	}
+	if logins >= 8 {
 		return nil, &sshProblem{409, "待打开目录的 SSH 登录过多，请关闭其他登录窗口后重试", core.ErrBusy}
 	}
 	keys, err := loadSSHHostKeys(h.dataDir, address, in.Fingerprint)
@@ -78,10 +84,21 @@ func (h *host) loginSSH(ctx context.Context, q request) (object, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	session, err := ssh.Login(ctx, target, in.Password, keys.verify)
+	var session *ssh.LoginSession
+	err = h.runSSHAttempt(ctx, sshDestination{node: address}, "", func(ctx context.Context) error {
+		var err error
+		session, err = ssh.Login(ctx, target, in.Password, keys.verify)
+		return err
+	})
 	provided := in.Password != ""
 	in.Password = ""
 	if err != nil {
+		if session != nil {
+			_ = session.Close()
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, sshFailure(err)
+		}
 		if keys.unknown != nil && in.Fingerprint == "" {
 			return object{"host": target, "algorithm": keys.unknown.Type(), "fingerprint": xssh.FingerprintSHA256(keys.unknown)}, nil
 		}
@@ -121,9 +138,22 @@ func (h *host) loginSSH(ctx context.Context, q request) (object, error) {
 	return object{"sshLoginID": id, "host": target, "expiresIn": int(ttl.Seconds())}, nil
 }
 
-// sshActions serializes login, directory grants, cancellation and expiry.
+// sshActions protects login ownership, cancellation and expiry.
 // Once Dial succeeds the workspace owns the connection and Close is a no-op.
 func (h *host) releaseSSHLogin(id string) {
+	if id == "" {
+		return
+	}
+	for _, a := range h.sshAttempts {
+		if a.loginID == id {
+			a.cancel()
+		}
+	}
+	for token, p := range h.sshInstalls {
+		if p.open.SSHLoginID == id {
+			h.releaseSSHInstall(token)
+		}
+	}
 	if login := h.sshLogins[id]; login != nil {
 		delete(h.sshLogins, id)
 		login.timer.Stop()
@@ -131,7 +161,16 @@ func (h *host) releaseSSHLogin(id string) {
 	}
 }
 
+func (h *host) cancelSSHAttempts() {
+	for _, a := range h.sshAttempts {
+		a.cancel()
+	}
+}
+
 func (h *host) clearSSHLogins() {
+	for token := range h.sshInstalls {
+		h.releaseSSHInstall(token)
+	}
 	for id := range h.sshLogins {
 		h.releaseSSHLogin(id)
 	}
@@ -141,12 +180,21 @@ func (h *host) dialSSH(ctx context.Context, w catalog.Workspace) (catalog.Remote
 	if !h.sshEnabled() {
 		return nil, core.ErrDenied
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	cfg := ssh.Config{Host: w.Host, Root: w.Root, Identity: w.Identity, NodeID: w.NodeID, Runners: h.sshRunners}
+	if ctx.Value(sshManualKey{}) == true {
+		cfg.Runners = nil
+	}
+	timeout := 15 * time.Second
+	if cfg.Runners != nil {
+		timeout = 150 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cfg := ssh.Config{Host: w.Host, Root: w.Root, Identity: w.Identity, NodeID: w.NodeID}
 	var c *ssh.Client
 	var err error
-	if login, ok := ctx.Value(sshLoginKey{}).(*pendingSSHLogin); ok {
+	if install, ok := ctx.Value(sshInstallKey{}).(*ssh.Installation); ok {
+		c, err = install.Confirm(ctx, cfg)
+	} else if login, ok := ctx.Value(sshLoginKey{}).(*pendingSSHLogin); ok {
 		if login.target != w.Host || login.workspaceID != "" && login.workspaceID != w.ID {
 			return nil, core.ErrDenied
 		}

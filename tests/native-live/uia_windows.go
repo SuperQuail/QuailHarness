@@ -119,14 +119,26 @@ func (a *automation) control(hwnd uintptr, id string) *automation {
 	defer window.release()
 	condition := a.stringCondition(automationIDProperty, id)
 	defer condition.release()
-	var element *automation
-	// Only S_OK and nil establish absence (no composer or a closed popover).
-	// A failed UIA lookup must fail the test.
-	checkUIA("FindFirst", window.result(5, 4, uintptr(unsafe.Pointer(condition)), uintptr(unsafe.Pointer(&element)))) // TreeScope_Descendants
-	if element != nil {
-		check(inJob(uint32(element.number(processID))))
+	const elementNotAvailable = 0x80040201 // UIA_E_ELEMENTNOTAVAILABLE
+	for attempt := 0; ; attempt++ {
+		var element *automation
+		// Only a successful FindFirst with no match establishes absence.
+		checkUIA("FindFirst", window.result(5, 4, uintptr(unsafe.Pointer(condition)), uintptr(unsafe.Pointer(&element)))) // TreeScope_Descendants
+		if element == nil {
+			return nil
+		}
+		// A closing dialog or panel may unmount between FindFirst and the
+		// ownership check. Query the same verified window once more.
+		var pid int32
+		hr := element.result(processID, uintptr(unsafe.Pointer(&pid)))
+		if hr == elementNotAvailable && attempt == 0 {
+			element.release()
+			continue
+		}
+		checkUIA("CurrentProcessId", hr)
+		check(inJob(uint32(pid)))
+		return element
 	}
-	return element
 }
 
 // A row label or a text child can have the same name as the menu or item.

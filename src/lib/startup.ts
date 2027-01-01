@@ -1,5 +1,5 @@
-import { call, hostRoute, token } from '../workspace/host'
-import { hosted, standalone } from './windows'
+import { hosted, call, hostRoute, token } from '../workspace/host'
+import { standalone } from './windows'
 
 const marks = ['first_paint', 'composer_ready', 'sidebar_ready', 'settings_ready', 'bot_ready', 'interactive'] as const
 type Milestone = typeof marks[number]

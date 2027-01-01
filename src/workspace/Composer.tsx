@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ArrowUp, File, Folder, Mic, Plus, SlidersHorizontal, Square, X } from 'lucide-react'
+import { ArrowUp, File, Mic, Plus, SlidersHorizontal, Square, X } from 'lucide-react'
 import { permissionCeiling } from '../lib/hostSettings'
 import { effortOptions, modelEffort } from '../lib/reasoning'
 import {
@@ -28,9 +28,8 @@ import { AddMenu } from './AddMenu'
 import { useFileMentions } from './FileMentions'
 import type { Space } from './host'
 import type { useVoiceInput } from './VoiceInput'
-import { clipboardImages, imageFormats } from './hostMedia'
-import { globalId } from './sessions'
-import type { Session, WorkspaceSession } from './types'
+import { clipboardImages } from './hostMedia'
+import { globalId, type Session } from './types'
 
 type HostedControls = {
   voice: ReturnType<typeof useVoiceInput>
@@ -52,7 +51,7 @@ type HostedControls = {
 }
 
 type Props = {
-  session: WorkspaceSession
+  session: Session
   config: PublicConfig
   entry: RefObject<HTMLTextAreaElement | null>
   patch: (patch: Partial<Session>) => void
@@ -69,7 +68,7 @@ type Props = {
   compress?: never
 } | {
   agent?: never
-  hosted?: HostedControls
+  hosted: HostedControls
   openSettings: OpenSettings
   sketch: () => void
   compress?: () => void
@@ -110,8 +109,8 @@ export function Composer({
     value, label: label[0].toUpperCase() + label.slice(1),
   })) : []
   const currentEffort = levels.find(level => level.value === effort)?.label
-  const showAttach = !agent && (!hosted || !global)
-  const canAttach = showAttach && (!hosted || (hosted.allowAttachments && !s.pending && !hosted.savingOptions))
+  const showAttach = !agent && !global
+  const canAttach = showAttach && hosted.allowAttachments && !s.pending && !hosted.savingOptions
   const hasInput = !!s.draft.trim() || s.attachments.length > 0
   const tiers = Object.keys(permissions) as Permission[]
   const allowed = hosted ? permissionCeiling(hosted.maxPermission) : tiers
@@ -138,11 +137,6 @@ export function Composer({
   const choose = (next: Partial<Session>) => {
     patch(next)
     entry.current?.focus({ preventScroll: true })
-  }
-  function chooseModel(id: string) {
-    if (hosted) return choose({ model: id })
-    const next = config.models.find((item) => item.id === id)
-    choose({ model: id, reasoningEffort: modelEffort(next, effort) })
   }
   const permissionsList: MenuEntry[] = isolated ? [{
     value: 'project',
@@ -178,28 +172,17 @@ export function Composer({
     document.addEventListener('keydown', pickFiles)
     return () => document.removeEventListener('keydown', pickFiles)
   }, [canAttach, entry, speaking])
-  function pick(input: HTMLInputElement, directory = false) {
+  function pick(input: HTMLInputElement) {
     const selected = Array.from(input.files ?? [])
     input.value = ''
-    attach(selected, directory)
+    attach(selected)
   }
-  function attach(selected: File[], directory = false) {
-    if (!selected.length || !canAttach || speaking) return
-    if (hosted) {
-      hosted.attach(selected, !!model?.vision)
-      entry.current?.focus()
-      return
-    }
-    const added = directory ? [{ name: selected[0].webkitRelativePath.split('/')[0] + '/', directory: true }]
-      : selected.map(file => ({
-          name: file.name,
-          preview: imageFormats.includes(file.type) ? URL.createObjectURL(file) : undefined,
-        }))
-    choose({ attachments: [...s.attachments, ...added] })
+  function attach(selected: File[]) {
+    if (!hosted || !selected.length || !canAttach || speaking) return
+    hosted.attach(selected, !!model?.vision)
+    entry.current?.focus()
   }
   function removeAttachment(index: number) {
-    const { preview } = s.attachments[index]
-    if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview)
     patch({ attachments: s.attachments.filter((_, i) => i !== index) })
   }
   function insertPrompt(prefix: string) {
@@ -244,25 +227,19 @@ export function Composer({
           onSubmit={(e) => {
             e.preventDefault()
             if (speaking || s.pending || running?.disabled || !canSubmit) return
-            if (!hosted && !agent && !model) {
-              setMenu('model')
-              return
-            }
             send()
           }}
         >
           {!!s.attachments.length && (
             <ScrollArea className="col-start-1 row-start-1 mb-2" viewportProps={{ className: 'max-h-[88px]' }}>
               <div id="attachments" className="flex flex-wrap gap-1.5 pr-1.5">
-                {s.attachments.map(({ name, preview, directory }, i) => (
+                {s.attachments.map(({ name, preview }, i) => (
                   <span
                     key={i}
                     className="flex max-w-full items-center gap-1.5 rounded-sm border border-line pl-2 text-xs"
                   >
                     {preview ? (
                       <img src={preview} alt="" className="h-6 w-9 object-contain" />
-                    ) : directory ? (
-                      <Folder size={13} />
                     ) : (
                       <File size={13} />
                     )}
@@ -328,7 +305,7 @@ export function Composer({
                 onOpenChange={(open) => setMenu(open ? 'add' : null)}
                 content={
                   <AddMenu
-                    mode={global || (hosted && !hosted.editable) ? undefined : s.mode}
+                    mode={global || !hosted.editable ? undefined : s.mode}
                     onMode={(mode) => add(() => changeMode(mode))}
                     onSettings={() => add(() => openSettings('context'))}
                     onFiles={() => add(() => files.current?.click())}
@@ -345,7 +322,7 @@ export function Composer({
             {!global && (
               <ContextRing
                 session={s}
-                hosted={hosted && { running: !!running }}
+                running={!!running}
                 onCompress={compress}
                 limit={model?.context}
                 open={menu === 'usage'}
@@ -361,7 +338,7 @@ export function Composer({
                 aria-label={rightsLabel === '访问模式' ? rightsLabel : `访问模式：${rightsLabel}`}
                 items={permissionsList}
                 panelClassName="min-w-0 w-[min(336px,calc(100vw-16px))] [&_.q-item]:py-1.5 [&_small]:mt-0.5 [&_small]:max-w-none [&_small]:text-balance"
-                disabled={hosted && !hosted.editable}
+                disabled={!hosted.editable}
                 className={cn('size-7 shrink-0 rounded-md p-0 text-muted', levels.length ? 'mr-[7px]' : 'mr-[3px]', !running && saveLock)}
               >
                 <PermissionIcon mode={rightsLabel} />
@@ -381,7 +358,7 @@ export function Composer({
               hidden
               type="file"
               {...{ webkitdirectory: '' }}
-              onChange={(e) => pick(e.currentTarget, true)}
+              onChange={(e) => pick(e.currentTarget)}
             />
             <div className="flex min-w-[min(116px,100%)] flex-1 items-center gap-0.5">
               {levels.length > 0 && (
@@ -416,7 +393,7 @@ export function Composer({
                 models={config.models}
                 selected={s.model}
                 disabled={!modelEditable}
-                choose={chooseModel}
+                choose={id => choose({ model: id })}
                 title={model ? `${model.provider} · ${model.name}` : modelName}
                 className={cn(
                   'min-w-0 max-w-[35cqi] shrink gap-1 border-0 px-1',

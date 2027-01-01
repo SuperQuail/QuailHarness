@@ -1,4 +1,4 @@
-import { useState, createContext, useContext, useEffect, useMemo, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import {
   ThemeProvider,
   Select,
@@ -10,7 +10,6 @@ import {
 } from '@quail/ui'
 import { useHostAppearance, type HostAppearance } from './lib/hostSettings'
 
-const key = ['quail', 'appearance', 'v1'].join('.')
 type Settings = HostAppearance
 const defaults: Settings = { mode: 'light', density: 'standard', accent: '#3756b9', radius: 6 }
 const modes = [
@@ -24,24 +23,6 @@ const densities = [
   { value: 'standard', label: '标准' },
   { value: 'comfortable', label: '宽松' },
 ]
-function read(): Settings {
-  try {
-    const s = JSON.parse(localStorage.getItem(key) ?? 'null')
-    if (
-      s &&
-      ['light', 'dark', 'system', 'custom'].includes(s.mode) &&
-      ['standard', 'compact', 'comfortable'].includes(s.density) &&
-      /^#[0-9a-f]{6}$/i.test(s.accent) &&
-      Number.isInteger(s.radius) &&
-      s.radius >= 0 &&
-      s.radius <= 16
-    )
-      return s
-  } catch {
-    /* Storage may be unavailable in a local preview. */
-  }
-  return defaults
-}
 const Context = createContext<{ value: Settings; change: (next: Partial<Settings>) => void }>({
   value: defaults,
   change: () => {},
@@ -50,37 +31,9 @@ export function useAppearance() {
   return useContext(Context)
 }
 export function Appearance({ children }: { children: ReactNode }) {
-  // With a host the document owns the appearance and every window sees the
-  // same change; the prototype pages keep their local copy.
-  const host = useHostAppearance()
-  const [local, setLocal] = useState(read)
-  useEffect(() => {
-    function sync(e: StorageEvent) {
-      if (e.key === key || e.key === null) setLocal(read())
-    }
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [])
-  const value = host.hosted ? (host.value ?? defaults) : local
-  const ctx = useMemo(
-    () => ({
-      value,
-      change: (part: Partial<Settings>) => {
-        if (host.hosted) {
-          host.change(part)
-          return
-        }
-        const next = { ...local, ...part }
-        setLocal(next)
-        try {
-          localStorage.setItem(key, JSON.stringify(next))
-        } catch {
-          /* Keep this window usable. */
-        }
-      },
-    }),
-    [host, local, value],
-  )
+  const { value: appearance, change } = useHostAppearance()
+  const value = appearance ?? defaults
+  const ctx = useMemo(() => ({ value, change }), [value, change])
   const tokens: Tokens =
     value.mode === 'custom'
       ? {

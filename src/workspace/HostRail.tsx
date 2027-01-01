@@ -5,7 +5,7 @@ import { Button, Checkbox, Dialog, IconButton } from '@quail/ui'
 import { address, call, targetKey, type HostSession, type Space, type State, type Target } from './host'
 import { BotButton, ProjectSearch } from './Rail'
 import { SSHConsent, SSHControls } from './SSHControls'
-import { useSSHRequest } from './SSHLogin'
+import { useSSHConnections, useSSHRequest } from './SSHLogin'
 import { routeWarning, stopLabel } from './ssh'
 import type { SSHStop } from './host'
 import { SearchDialog } from './Dialogs'
@@ -48,7 +48,10 @@ export function HostRail({ state, botState, target, select, store, model, catalo
   const [focused, setFocused] = useState<string>()
   const [selected, setSelected] = useState<Map<string, Target>>()
   const working = useRef(false)
+  const openingSSH = useRef<AbortController | null>(null)
+  useEffect(() => () => openingSSH.current?.abort(), [])
   const requestSSH = useSSHRequest()
+  const connections = useSSHConnections()
   const groups = useMemo(() => groupProjects(state), [state])
   // settingsGet is authoritative even if an earlier catalog still has a different label.
   // An open dialog may also stay pending across a settings change in another window.
@@ -97,7 +100,8 @@ export function HostRail({ state, botState, target, select, store, model, catalo
     setPanel(next)
   }
   function close() {
-    if (!working.current) show()
+    if (openingSSH.current) openingSSH.current.abort()
+    if (!working.current || openingSSH.current) show()
   }
   function choose(next?: Target) {
     show()
@@ -141,9 +145,22 @@ export function HostRail({ state, botState, target, select, store, model, catalo
   }
   async function open(fields: OpenFields, parent?: Project) {
     const input = { ...fields, projectID: parent?.id }
-    const result = fields.host && !fields.sshLoginID ? await requestSSH<Opened>('open', input, fields.host)
-      : await call<Opened>(fields.url ? 'clone' : 'open', input)
+    let result: Opened | undefined
+    if (fields.host) {
+      const controller = new AbortController()
+      openingSSH.current = controller
+      try {
+        result = await requestSSH<Opened>('open', input, fields.host, controller.signal)
+        if (controller.signal.aborted) return
+      } catch (e) {
+        if (controller.signal.aborted) return
+        throw e
+      } finally {
+        openingSSH.current = null
+      }
+    } else result = await call<Opened>(fields.url ? 'clone' : 'open', input)
     if (!result) return
+    if (fields.host) connections.clear(result.workspaceID)
     show()
     focusProject(result.projectID)
     try {

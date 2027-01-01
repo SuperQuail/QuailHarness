@@ -91,6 +91,7 @@ func (m *Manager) OpenWorkspace(ctx context.Context, in OpenInput) (Workspace, e
 	}
 	m.mu.Lock()
 	err = m.registerLocked(ctx, &w, repo, &conn, in.Access)
+	registered := m.slots[w.ID]
 	m.mu.Unlock()
 	if err != nil {
 		return Workspace{}, err
@@ -99,6 +100,14 @@ func (m *Manager) OpenWorkspace(ctx context.Context, in OpenInput) (Workspace, e
 		m.changed(w)
 		if m.cfg.RequireTransport {
 			if _, err = m.Engine(ctx, w.ID); err != nil {
+				// Cancellation can arrive after registration, before Engine
+				// acquires the slot. Never leave that initial grant live or
+				// close a newer connection that already took its place.
+				registered.mu.Lock()
+				if registered.runner != nil && m.Connection(w.ID).Epoch == 1 {
+					err = m.failRemote(w, registered, err)
+				}
+				registered.mu.Unlock()
 				return Workspace{}, err
 			}
 		}

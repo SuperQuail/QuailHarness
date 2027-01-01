@@ -11,7 +11,6 @@ type Props = {
   signedIn: boolean
   authorized: boolean
   demo: boolean
-  hosted: boolean
 }
 
 const detail = (err: unknown, fallback: string) =>
@@ -25,7 +24,7 @@ const isAbort = (err: unknown) =>
  * Browser sign-in panel driven purely by preset auth metadata. Tokens stay in
  * the host; this component only tracks the in-flight request and its snapshot.
  */
-export function ProviderAuth({ active, preset, providerID, signedIn, authorized, demo, hosted }: Props) {
+export function ProviderAuth({ active, preset, providerID, signedIn, authorized, demo }: Props) {
   const [pending, setPending] = useState<'signin' | 'signout' | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -61,7 +60,7 @@ export function ProviderAuth({ active, preset, providerID, signedIn, authorized,
   }, [providerID])
 
   async function signIn() {
-    if (pending || demo || !hosted) return
+    if (pending || demo) return
     const run = ++runSeq.current
     controller.current?.abort()
     const ctrl = new AbortController()
@@ -118,7 +117,7 @@ export function ProviderAuth({ active, preset, providerID, signedIn, authorized,
   }
 
   const label = preset.loginLabel || 'Continue'
-  const disabled = demo || !hosted || pending !== null
+  const disabled = demo || pending !== null
 
   return (
     <div id="qm-auth" data-auth={preset.auth} className="mt-4 flex flex-col items-start gap-2">
@@ -191,7 +190,6 @@ export function ProviderAuth({ active, preset, providerID, signedIn, authorized,
             </p>
           )}
           {demo && <p className="text-xs text-muted">演示模式不支持登录。</p>}
-          {!hosted && <p className="text-xs text-muted">请在桌面应用中登录。</p>}
         </>
       )}
       {guide && authorized && (

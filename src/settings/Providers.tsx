@@ -34,16 +34,14 @@ import { ProviderAuth } from './ProviderAuth'
 import { useSettingsCloseGuard } from './useSettingsCloseGuard'
 import { reason, selectionFor, useProviderConfig, withProvider } from './useProviderConfig'
 
-export type HostedConfig = HostedProviderConfig
 
 type Props = {
   active: boolean
   presets: ProviderPreset[]
   catalog: Catalog
-  onChange: (next: Catalog) => void
   voiceRequest: boolean
   onVoiceDone: (modelId?: string) => void
-  hostedConfig?: HostedConfig
+  hostedConfig: HostedProviderConfig
 }
 
 const protocolOptions = Object.entries(protocols).map(([value, entry]) => ({ value, label: entry.label }))
@@ -118,7 +116,7 @@ function VoiceEditor({
   )
 }
 
-export function Providers({ active, presets, catalog, onChange, voiceRequest, onVoiceDone, hostedConfig }: Props) {
+export function Providers({ active, presets, catalog, voiceRequest, onVoiceDone, hostedConfig }: Props) {
   const ask = useConfirmation()
   const { providers, defaultModel } = catalog
   const entries = orderedEntries(providers, presets)
@@ -134,14 +132,14 @@ export function Providers({ active, presets, catalog, onChange, voiceRequest, on
   const {
     provider, removed, config, draft, stored, busy, issue, keyField, keyInput, keyVersion, clearSavedKey,
     update, autosave, reset, leave, mutate, ready, latest, configuredItem, connectionForDiscovery,
-  } = useProviderConfig(selection, active, catalog, onChange, hostedConfig)
+  } = useProviderConfig(selection, active, catalog, hostedConfig)
   const chatOnlyPresetIds = new Set(presets.filter((p) => p.chatOnly).map((p) => p.id))
   const selectedPresetId = provider ? provider.preset : template?.id
   const authPreset = presets.find((p) => p.auth && p.id === selectedPresetId)
   const chatOnlyModels = chatOnlyPresetIds.has(selectedPresetId ?? '')
-  const signedInIds = new Set(hostedConfig?.signedIn ?? [])
+  const signedInIds = new Set(hostedConfig.signedIn)
   const authSignedIn = !!provider && !!authPreset && signedInIds.has(provider.id)
-  const authAuthorized = !!provider && !!authPreset && !!hostedConfig && hostedConfig.configured.includes(provider.id)
+  const authAuthorized = !!provider && !!authPreset && hostedConfig.configured.includes(provider.id)
   const authHiddenDelete = authSignedIn || authAuthorized
   const voiceProviders = providers.filter((p) => !chatOnlyPresetIds.has(p.preset ?? ''))
   const filtered = entries.filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()))
@@ -284,7 +282,7 @@ export function Providers({ active, presets, catalog, onChange, voiceRequest, on
     }
     try {
       const deletingProvider = remove && !model
-      const patch = deletingProvider && hostedConfig ? { [provider.id]: '' } : undefined
+      const patch = deletingProvider ? { [provider.id]: '' } : undefined
       await mutate((current) => {
         const currentProvider = current.providers.find((p) => p.id === selected)
         if (!currentProvider) throw Error('提供商已移除。')
@@ -398,13 +396,7 @@ export function Providers({ active, presets, catalog, onChange, voiceRequest, on
           <div id="qm-bar" className="flex min-h-8 flex-wrap items-center gap-2">
             <h3 className="min-w-0 flex-1 text-[15px] font-semibold wrap-anywhere">
               {provider?.name ?? template?.name ?? '添加提供商'}
-              {provider?.example && <small className="font-normal text-muted"> · 示例</small>}
             </h3>
-            {!issue && (
-              <span id="qm-feedback" role="status" className="text-xs text-muted empty:hidden">
-                {!hostedConfig && provider && !provider.example && !draft && '连接未验证'}
-              </span>
-            )}
             {provider ? (
               <>
                 <Switch
@@ -528,8 +520,7 @@ export function Providers({ active, presets, catalog, onChange, voiceRequest, on
               providerID={provider?.id ?? selected}
               signedIn={authSignedIn}
               authorized={authAuthorized}
-              demo={!!hostedConfig?.demo}
-              hosted={!!hostedConfig}
+              demo={hostedConfig.demo}
             />
           )}
           {active && removed && editor && !voiceRequest && (
@@ -613,7 +604,6 @@ export function Providers({ active, presets, catalog, onChange, voiceRequest, on
                     >
                       <div className="min-w-0 flex-1 wrap-anywhere @max-[269px]:basis-full">
                         <strong>{title}</strong>
-                        {m.example && !provider?.example && <small className="text-muted"> · 示例</small>}
                         <p className="text-xs text-muted">{info.filter(Boolean).join(' · ')}</p>
                       </div>
                       <Switch

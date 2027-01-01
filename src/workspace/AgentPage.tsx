@@ -7,7 +7,7 @@ import type { PublicConfig } from '../lib/preferences'
 import { agentActive, call, HostError, key, type Activity, type AgentLine, type AgentTask, type Run, type Target } from './host'
 import { Conversation, type ScrollPositions } from './Conversation'
 import { Composer } from './Composer'
-import type { Message, WorkspaceSession } from './types'
+import type { Message, Session } from './types'
 import { AgentStatus, agentName, agentStateName, exchanges, visibleTool } from './RunActivity'
 import { useAgentDetail, type AgentDetail } from './useAgentDetail'
 
@@ -204,7 +204,7 @@ function AgentRow({ target, run, item, agents, tools, parent, descendants, reado
     if (agents.some(a => a.taskID === id)) select(id, !!dock)
     else closeDock()
   }
-  const session: WorkspaceSession = { id: taskID, title, project: workspaceID, model: '', draft, tasks: [], attachments: [],
+  const session: Session = { id: taskID, title, model: '', draft, attachments: [],
     messages: conversation(item, detail, tools, parent, preview), pending: !!busy || stopping, followRequest: follow }
   const content = <article data-agent={taskID} ref={body} tabIndex={-1} className="flex h-full min-h-0 flex-col text-sm leading-relaxed wrap-anywhere outline-none">
     {dock && <header className="flex h-9 shrink-0 items-center gap-1 border-b border-line pr-11 pl-2">
@@ -215,7 +215,7 @@ function AgentRow({ target, run, item, agents, tools, parent, descendants, reado
     {loadError && <div role="alert" className="mx-4 flex items-center gap-2 text-xs text-negative">{loadError}
       <Button size="sm" onClick={retryLoad}>重试</Button>
     </div>}
-    <Conversation hosted session={session} loading={!detail && !loadError} fontSize={config.fontSize} openAgent={navigate}
+    <Conversation session={session} loading={!detail && !loadError} fontSize={config.fontSize} openAgent={navigate}
       agent={{ name: role, side: !!dock, positions }}
       busyLabel={stopping ? '正在停止' : live ? agentStateName(state) : undefined} />
     {error && <div className="mx-auto w-full max-w-[760px] px-4 pb-2">{feedback}</div>}

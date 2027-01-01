@@ -9,7 +9,7 @@ import { useHostDocument } from '../lib/hostSettings'
 
 export type Project = State['projects'][number]
 export type Source = 'local' | 'clone' | 'ssh' | 'disableSSH'
-export type OpenFields = { root: string; host?: string; url?: string; permission?: SSHAccess; decision?: 'confirm'; sshLoginID?: string }
+export type OpenFields = { root: string; host?: string; url?: string; permission?: SSHAccess; decision?: 'confirm'; sshLoginID?: string; manualRunner?: boolean }
 type SourceProps = {
   state?: State
   project?: Project
@@ -108,6 +108,7 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
   const [login, setLogin] = useState<SSHLogin>()
   const [initial, setInitial] = useState<SSHAddress>()
   const [permission, setPermission] = useState<SSHAccess>('read')
+  const [manual, setManual] = useState(false)
   const { maxPermission } = useHostDocument()
   const [picking, setPicking] = useState(false)
   const [pickerError, setPickerError] = useState('')
@@ -150,6 +151,7 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
         onValueChange={next => {
           setMethod(next)
           setPermission('read')
+          setManual(false)
           setHost('')
           setRoot('')
           setPickerError('')
@@ -157,6 +159,7 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
         }} />}
       {signingIn ? <SSHLoginForm initial={initial} cancel={close} onLogin={(result, address) => {
         setPermission('read')
+        setManual(false)
         setLogin(result)
         setInitial(address)
         setPickerError('')
@@ -169,10 +172,15 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
         setPickerError('')
         submit({ root: path, ...(clone ? { url } : remote ? {
           host: login?.host ?? host, sshLoginID: login?.sshLoginID, decision: 'confirm',
+          manualRunner: manual || undefined,
           permission: maxPermission === '工作区只读' ? 'read' : permission,
         } : {}) })
       }}>
-        <fieldset className="grid min-w-0 gap-3" disabled={busy || picking}>
+        {remote && busy && <div className="grid content-center gap-3 text-sm">
+          <p role="status" className="wrap-anywhere">正在连接 {login?.host ?? host}…</p>
+          <Actions><Button onClick={close}>取消连接</Button></Actions>
+        </div>}
+        <fieldset className="grid min-w-0 gap-3" disabled={busy || picking} style={remote && busy ? { display: 'none' } : undefined}>
           {clone && (
             <Field label="仓库地址" htmlFor="cloneURL" error={invalidURL ? '请使用不含凭据和查询参数的 HTTPS 地址。' : undefined}>
               <Input id="cloneURL" data-autofocus type="url" required value={url} maxLength={4096} spellCheck={false}
@@ -192,7 +200,7 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
             </div>
           </Field>
           {clone && <p className="text-xs text-muted">将在父目录下新建同名仓库文件夹。</p>}
-          {remote && <DirectoryPermission hideLegend value={permission} change={setPermission} />}
+          {remote && <DirectoryPermission hideLegend value={permission} change={setPermission} manual={manual} setManual={setManual} />}
           {remote && error && <SSHFailure message={error} />}
           {!remote && (pickerError || error) && <p role="alert" className="text-negative wrap-anywhere">{pickerError || error}</p>}
           <Actions>

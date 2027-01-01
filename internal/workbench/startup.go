@@ -102,6 +102,7 @@ func (h *host) recoverLocal() {
 func (h *host) shutdownServices() {
 	h.boot.workers.Wait()
 	h.sshActions.Lock()
+	h.cancelSSHAttempts()
 	h.clearSSHLogins()
 	h.sshActions.Unlock()
 	if h.bot != nil {

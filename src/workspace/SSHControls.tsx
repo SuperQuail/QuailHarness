@@ -3,7 +3,7 @@ import { Actions, Button, Checkbox, Dialog } from '@quail/ui'
 import { useHostDocument } from '../lib/hostSettings'
 import { address, call, HostError, key, type Space, type SSHAccess, type SSHStop } from './host'
 import { canInspectSSH, sshDiagnostic, sshLabel, stopLabel } from './ssh'
-import { logoutSSH, SSHLoginForm, useSSHRequest } from './SSHLogin'
+import { logoutSSH, SSHLoginForm, useSSHConnections, useSSHRequest } from './SSHLogin'
 
 type Route = { id: string; label: string; allowed: boolean }
 type Access = { routes: Route[]; sshEpoch: number; configVersion: number; grantRevision: number }
@@ -35,22 +35,27 @@ export function SSHFailure({ message }: { message: string }) {
         setGuide(!guide)
       }}>部署指引</a>
       {guide && <ol id="ssh-deployment" className="grid list-decimal gap-1 pl-5 text-xs">
-        <li>按 runner/ssh/README.md 为 Linux 构建并核对二进制摘要。</li>
-        <li>由目标账户安装到 <code>~/.local/bin/qh-runner</code>，权限设为 0700。</li>
-        <li>在独立会话启动 <code>~/.local/bin/qh-runner serve --root /srv/项目目录</code>，换成实际规范路径，再手动连接。</li>
+        <li>Windows 安装版内置 Linux x64 和 ARM64 的 Runner。首次安装请在连接时确认。</li>
+        <li>手动部署时，在远端运行 <code>~/.local/bin/qh-runner serve --root /srv/项目目录</code>，安装版连接时勾选「使用手动部署的 Runner」。</li>
       </ol>}
     </>}
   </div>
 }
 
-export function DirectoryPermission({ value, change, hideLegend }: { value: SSHAccess; change: (permission: SSHAccess) => void; hideLegend?: boolean }) {
+export function DirectoryPermission({ value, change, manual, setManual, hideLegend }: {
+  value: SSHAccess; change: (permission: SSHAccess) => void; manual: boolean; setManual: (manual: boolean) => void; hideLegend?: boolean
+}) {
   const { maxPermission } = useHostDocument()
+  const { bundled } = useSSHConnections()
   return <fieldset className="flex flex-wrap items-center gap-3 text-sm">
     <legend className={hideLegend ? 'sr-only' : 'mb-1 text-xs text-muted'}>本次目录权限</legend>
     {(['read', 'write'] as const).map(permission => <label className="flex items-center gap-1.5" key={permission}>
       <input type="radio" name="ssh-permission" checked={value === permission} onChange={() => change(permission)}
         disabled={permission === 'write' && maxPermission === '工作区只读'} />{permission === 'read' ? '只读' : '读写'}
     </label>)}
+    {bundled && <label className="flex items-center gap-1.5">
+      <Checkbox checked={manual} onChange={e => setManual(e.target.checked)} />使用手动部署的 Runner
+    </label>}
   </fieldset>
 }
 
@@ -74,6 +79,7 @@ export function SSHConsent({ disable, busy, error, close, confirm }: {
 export function SSHControls({ space, refresh, warning, currentJob, onExit }: Props) {
   const [panel, setPanel] = useState<'reconnect' | 'disconnect' | 'routes' | 'operations'>()
   const [permission, setPermission] = useState<SSHAccess>('read')
+  const [manual, setManual] = useState(false)
   const [access, setAccess] = useState<Access>()
   const [operations, setOperations] = useState<Operation[]>([])
   const [error, setError] = useState('')
@@ -83,6 +89,8 @@ export function SSHControls({ space, refresh, warning, currentJob, onExit }: Pro
   const working = useRef(false)
   const requestSSH = useSSHRequest()
   const workspaceID = space.id
+  const connections = useSSHConnections()
+  const attempt = connections.attempts.get(workspaceID)
   const closing = space.sshStop === 'requested'
   const connected = canInspectSSH(space)
   const { maxPermission } = useHostDocument()
@@ -159,30 +167,45 @@ export function SSHControls({ space, refresh, warning, currentJob, onExit }: Pro
     else setOutput(result.text || '暂无新输出')
     await inspect()
   }
-  async function connect(sshLoginID?: string) {
-    if (panel === 'disconnect') {
-      const result = await call<{ sshStop: SSHStop }>('disconnect', { workspaceID })
-      setNotice(stopLabel(result.sshStop))
-    } else {
+  async function disconnect() {
+    const result = await call<{ sshStop: SSHStop }>('disconnect', { workspaceID })
+    setNotice(stopLabel(result.sshStop))
+    setPanel(undefined)
+    await refresh()
+  }
+  function reconnect(sshLoginID?: string) {
+    setPanel(undefined)
+    setNotice('')
+    const started = connections.start(workspaceID, async signal => {
+      const fields = { workspaceID, sshLoginID, permission: writable ? permission : 'read', decision: 'confirm', manualRunner: manual || undefined }
       try {
-        const fields = { workspaceID, sshLoginID, permission: writable ? permission : 'read', decision: 'confirm' }
-        if (sshLoginID) await call('reconnect', fields)
-        else if (!await requestSSH('reconnect', fields, space.host)) return
+        if (!await requestSSH('reconnect', fields, space.host, signal)) {
+          if (sshLoginID) logoutSSH(sshLoginID)
+          return
+        }
       } catch (e) {
         if (sshLoginID) logoutSSH(sshLoginID)
         throw e
       }
-    }
-    setPanel(undefined)
-    await refresh()
+      await refresh()
+    })
+    if (!started && sshLoginID) logoutSSH(sshLoginID)
   }
+  if (attempt?.controller) return <div className="grid min-w-0 gap-2 text-sm wrap-anywhere">
+    <div className="font-medium">{address(space)}</div>
+    <div className="flex items-center justify-between gap-2">
+      <span role="status">正在连接 SSH…</span>
+      <Button size="sm" onClick={() => attempt.controller?.abort()}>取消连接</Button>
+    </div>
+  </div>
+  const options = <DirectoryPermission value={permission} change={setPermission} manual={manual} setManual={setManual} />
   return <fieldset disabled={busy || closing} className="grid min-w-0 gap-2 text-sm wrap-anywhere">
     <div className="font-medium">{address(space)}</div>
     {warning && !panel && <p role="alert" className="text-negative">{warning}</p>}
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" role="status">
       <span>{sshLabel(space)}</span>
       {connected && <span>{space.sshAccess === 'write' ? '目录读写' : '目录只读'}</span>}
-      {connected && space.sshSandbox === false && <span>沙箱不可用，无法启动命令</span>}
+      {connected && space.sshSandbox === false && <span>沙箱不可用，无法启动命令。请检查 bwrap 和用户命名空间。</span>}
       {!!space.sshInFlight && <span>在途 {space.sshInFlight}</span>}
       {stopLabel(space.sshStop) && <span>{stopLabel(space.sshStop)}</span>}
     </div>
@@ -193,19 +216,19 @@ export function SSHControls({ space, refresh, warning, currentJob, onExit }: Pro
       {connected && <Button size="sm" onClick={() => perform(inspect)}>查看操作</Button>}
       {connected && <Button size="sm" disabled={!!space.sshInFlight} onClick={() => perform(reconcile)}>核对结果</Button>}
       {connected && !!space.sshInFlight && <Button size="sm" onClick={() => perform(async () => { await refresh() })}>刷新状态</Button>}
-      {!closing && space.sshState !== 'connecting' && <Button size="sm" onClick={() => { setError(''); setPanel('reconnect') }}>重连 SSH</Button>}
+      {!closing && space.sshState !== 'connecting' && <Button size="sm" onClick={() => { connections.clear(workspaceID); setError(''); setPanel('reconnect') }}>重连 SSH</Button>}
       {connected && <Button size="sm" onClick={() => { setError(''); setPanel('disconnect') }}>断开 SSH</Button>}
     </div>
     {!closing && panel === 'reconnect' && space.host.includes('@') ? (
       <SSHLoginForm workspace={space} cancel={() => setPanel(undefined)}
-        onLogin={({ sshLoginID }) => void perform(() => connect(sshLoginID))}>
-        <DirectoryPermission value={permission} change={setPermission} />
+        onLogin={({ sshLoginID }) => reconnect(sshLoginID)}>
+        {options}
       </SSHLoginForm>
     ) : !closing && (panel === 'reconnect' || panel === 'disconnect') && <>
-      {panel === 'reconnect' ? <DirectoryPermission value={permission} change={setPermission} /> :
+      {panel === 'reconnect' ? options :
         <p className="text-xs">将请求停止此工作区的在途操作。断开后请核对停止结果。</p>}
       <Actions><Button onClick={() => setPanel(undefined)}>取消</Button>
-        <Button variant="primary" onClick={() => perform(connect)}>{panel === 'reconnect' ? '确认重连' : '确认断开'}</Button>
+        <Button variant="primary" onClick={() => panel === 'reconnect' ? reconnect() : perform(disconnect)}>{panel === 'reconnect' ? '确认重连' : '确认断开'}</Button>
       </Actions>
     </>}
     {panel === 'routes' && connected && access && <>
@@ -235,6 +258,6 @@ export function SSHControls({ space, refresh, warning, currentJob, onExit }: Pro
     </ul>}
     {panel === 'operations' && output && <pre className="max-h-[24vh] overflow-auto text-xs whitespace-pre-wrap">{output}</pre>}
     {notice && <p role="status" className="text-xs">{notice}</p>}
-    {error && <SSHFailure message={error} />}
+    {(error || attempt?.error) && <SSHFailure message={error || attempt?.error || ''} />}
   </fieldset>
 }

@@ -54,6 +54,12 @@ done
   fi
   npm run build
 )
+# Keep the Linux helpers inside the desktop executable. Never publish them
+# separately or look up an executable in a user-selected workspace.
+for arch in amd64 arm64; do
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags '-s -w' \
+    -o "$work/dist/runners/linux-$arch/qh-runner" ./cmd/qh-runner
+done
 # Resolve go:embed against this build only. Concurrent builds and any old
 # dist-embed directory can coexist without writing into the source tree.
 node -e '
@@ -61,7 +67,7 @@ node -e '
   const { resolve } = require("node:path")
   const work = process.argv[1]
   const Replace = {}
-  for (const name of ["index.html", "app.js", "app.css"]) {
+  for (const name of ["index.html", "app.js", "app.css", "runners/linux-amd64/qh-runner", "runners/linux-arm64/qh-runner"]) {
     const src = resolve(work, "dist", name)
     const stat = fs.lstatSync(src)
     if (!stat.isFile() || !stat.size) throw Error("无效构建文件 " + name)
@@ -76,6 +82,16 @@ go build -modfile="$work/qh-build.mod" -overlay="$work/embed.json" -tags desktop
 version=${QEGG_VERSION:-$(node -p 'require("./package.json").version')}
 go run ./scripts/desktop-resource "$work/desktop.exe" "$work/QuailHarness.exe" internal/native/taskbar.ico "$version"
 [[ -s $work/QuailHarness.exe ]] || fail '桌面构建没有生成有效的 EXE'
+node -e '
+  const fs = require("node:fs")
+  const dir = process.argv[1]
+  const exe = fs.readFileSync(dir + "/QuailHarness.exe")
+  for (const [arch, machine] of [["amd64", 62], ["arm64", 183]]) {
+    const runner = fs.readFileSync(dir + "/dist/runners/linux-" + arch + "/qh-runner")
+    if (runner.readUInt32BE(0) !== 0x7f454c46 || runner.readUInt16LE(18) !== machine || !exe.includes(runner))
+      throw Error("桌面程序未正确内嵌 Linux Runner " + arch)
+  }
+' "$work"
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File scripts/check-desktop-icon.ps1 \
   -Executable "$work/QuailHarness.exe"
 # The old program may have been opened during the build. Never unlink it first.

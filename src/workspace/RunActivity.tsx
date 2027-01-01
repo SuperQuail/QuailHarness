@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useState, type ReactNode } from 'react'
-import { ArrowDownLeft, ArrowUpRight, BookOpen, Bot, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleStop, Clock3, CodeXml, Ellipsis, File, Folder, ListChecks, LoaderCircle, Pencil, Search, ShieldCheck, Terminal, Wrench } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Bot, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleStop, Clock3, Ellipsis, File, Folder, ListChecks, LoaderCircle, Pencil, Search, ShieldCheck, Terminal, Wrench } from 'lucide-react'
 import { Button, Collapse, Dialog, IconButton, Menu, Textarea, cn } from '@quail/ui'
 import { call, isAgentTask, type Activity, type AgentTask, type Approval, type Line, type Target } from './host'
 import type { Message, Part } from './types'
@@ -20,17 +20,7 @@ const roles = new Map([
   ['default', '通用'], ['researcher', '研究员'], ['reviewer', '审阅员'],
 ])
 export const agentName = (name = '') => roles.get(name) ?? name
-export function agentIcon(name?: string) {
-  switch (name) {
-    case 'developer': return CodeXml
-    case 'code-review':
-    case 'reviewer': return Search
-    case 'research':
-    case 'researcher': return BookOpen
-    default: return Bot
-  }
-}
-export const activityStates: Record<string, string> = {
+const activityStates: Record<string, string> = {
   Partial: '部分完成', CancelRequested: '正在停止', Committing: '正在保存',
   Queued: '排队中', Running: '运行中', Pending: '等待审批', StopRequested: '正在停止', Unknown: '结果未知',
   Failed: '失败', Denied: '已拒绝', Cancelled: '已取消', Stopped: '已停止', Succeeded: '已完成', Exited: '已退出',
@@ -265,7 +255,7 @@ function ToolRow({ item, group, gitWorkspace }: { item: Activity; group?: number
   </div>
 }
 
-export function ActivitySection({ kind, open, toggle, meta, children, thinking }: {
+function ActivitySection({ kind, open, toggle, meta, children, thinking }: {
   kind: 'steps' | 'summary'; thinking?: boolean; open: boolean; toggle: () => void; meta?: ReactNode; children: ReactNode
 }) {
   const id = useId()

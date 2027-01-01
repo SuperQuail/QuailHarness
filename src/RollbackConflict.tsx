@@ -252,33 +252,3 @@ export function rollbackConflictPage() {
     </Appearance>
   )
 }
-
-const previewFiles: ConflictFile[] = [
-  { path: 'src/workspace/Workspace.tsx', reason: 'overlapping or binary edits' },
-  { path: 'internal/desktop/rollback.go', reason: 'concurrent addition or deletion' },
-  { path: 'runner/local/internal/proc/sandbox_windows.go', reason: 'incompatible permissions' },
-  { path: 'app/internal/store/ent/usagerecord/usagerecord.go', reason: 'incompatible file types' },
-]
-
-/** Development only: index.html#rollback-conflict-preview with in-memory sample data. */
-export function rollbackConflictPreview() {
-  if (!import.meta.env.DEV || window.top !== window) return null
-  if (location.hash !== '#rollback-conflict-preview') return null
-  // Only the tab title marks the preview; the dialog itself looks exactly like the real one.
-  document.title = '回退冲突预览'
-  const request = Promise.resolve<ConflictPayload | string>({ files: previewFiles })
-
-  // In-memory only: no request, no write, and nothing is claimed as applied.
-  async function decide(decision: ConflictDecision, data: ConflictPayload) {
-    const body = JSON.stringify({ decision })
-    return decision === 'auto'
-      ? `预览：内存中模拟发送 ${body}（${data.files.length} 个文件），没有发送任何请求，也没有写入任何内容。刷新页面可演示另一个操作。`
-      : `预览：内存中模拟发送 ${body}，没有发送任何请求，也没有写入任何内容。刷新页面可演示另一个操作。`
-  }
-
-  return (
-    <Appearance>
-      <ConflictDialog request={request} decide={decide} />
-    </Appearance>
-  )
-}

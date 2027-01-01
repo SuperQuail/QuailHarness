@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { Connection } from '../lib/discovery'
 import { currentHostDocument, registerProviderFlush, type HostedProviderConfig } from '../lib/hostSettings'
 import { chatDefaultID, validUrl, type Catalog, type Provider, type ProviderPreset } from '../lib/models'
-import { uid } from '../lib/storage'
 
 type Config = Pick<Provider, 'name' | 'protocol' | 'url' | 'preset'>
 type Selection = { id: string; creating: boolean; template?: ProviderPreset }
@@ -13,7 +12,7 @@ type Issue = { message: string; field?: 'name' | 'url' | 'key' }
 export function selectionFor(item?: Provider | ProviderPreset): Selection {
   return item && 'models' in item
     ? { id: item.id, creating: false }
-    : { id: uid(), creating: true, template: item }
+    : { id: crypto.randomUUID(), creating: true, template: item }
 }
 
 export function withProvider(catalog: Catalog, item: Provider): Catalog {
@@ -41,8 +40,7 @@ export function useProviderConfig(
   selection: Selection,
   active: boolean,
   catalog: Catalog,
-  onChange: (catalog: Catalog) => void,
-  hostedConfig?: HostedProviderConfig,
+  hostedConfig: HostedProviderConfig,
 ) {
   const { id, template, creating } = selection
   const provider = catalog.providers.find((p) => p.id === id)
@@ -53,8 +51,6 @@ export function useProviderConfig(
   const [keyVersion, setKeyVersion] = useState(0)
   const keyField = useRef<HTMLDivElement>(null)
   const keyInput = useRef<HTMLInputElement>(null)
-  const previewKey = useRef<(Pick<Provider, 'id' | 'protocol' | 'url'> & { value: string }) | null>(null)
-  const [previewStored, setPreviewStored] = useState(false)
   const pending = useRef<Draft | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const writing = useRef<Promise<void> | null>(null)
@@ -66,8 +62,7 @@ export function useProviderConfig(
     preset: provider ? provider.preset : template?.id,
   }
   const removed = !creating && !provider
-  const stored = !!provider && sameEndpoint(provider, config) &&
-    (hostedConfig ? hostedConfig.configured.includes(id) : previewStored)
+  const stored = !!provider && sameEndpoint(provider, config) && hostedConfig.configured.includes(id)
   const hasKey = useRef(stored)
 
   useLayoutEffect(() => {
@@ -96,16 +91,6 @@ export function useProviderConfig(
     if (!pending.current?.secret && !keyField.current?.contains(focus)) clearInput()
   }
 
-  function forgetPreviewKey() {
-    previewKey.current = null
-    setPreviewStored(false)
-  }
-
-  function forgetKey() {
-    clearInput()
-    forgetPreviewKey()
-  }
-
   function stopTimer() {
     window.clearTimeout(timer.current)
     timer.current = undefined
@@ -113,7 +98,7 @@ export function useProviderConfig(
 
   function reset() {
     stopTimer()
-    forgetKey()
+    clearInput()
     pending.current = null
     setDraft(null)
     setIssue(null)
@@ -142,44 +127,30 @@ export function useProviderConfig(
       ...values,
       name,
       url,
-      example: false,
     }
   }
 
   async function persist(catalog: Catalog, secrets?: Record<string, string>) {
     const next = { ...catalog, defaultModel: chatDefaultID(catalog.providers, catalog.defaultModel) }
-    if (hostedConfig) {
-      await hostedConfig.save(next, secrets)
-      // A real host publishes its canonical snapshot on success. Replaying the
-      // pre-save catalog here could undo normalization or a newer binding.
-      const saved = currentHostDocument()
-      if (saved) {
-        latest.current = saved.catalog
-        return
-      }
-    }
-    onChange(next)
-    latest.current = next
+    await hostedConfig.save(next, secrets)
+    // Use the canonical snapshot so a later edit cannot undo normalization.
+    latest.current = currentHostDocument()?.catalog ?? next
   }
 
-  function keyPatch(item: Provider, change?: KeyChange) {
+  function keyPatch(change?: KeyChange) {
     if (!change) return
-    if (change.clear) return hostedConfig ? { [id]: '' } : undefined
+    if (change.clear) return { [id]: '' }
     const value = change.queued ?? keyInput.current?.value
     change.queued = undefined
     if (!value) fail('请重新输入密钥，或放弃更改。', 'key')
     if (/[^!-~]/.test(value)) fail('密钥不能包含空白、控制字符或非 ASCII 字符', 'key')
-    if (hostedConfig) return { [id]: value }
-    // The prototype fetches directly. Bind its only temporary key to this
-    // connection, even if the provider changes in another window.
-    previewKey.current = { id, protocol: item.protocol, url: item.url, value }
-    setPreviewStored(true)
+    return { [id]: value }
   }
 
   async function saveDraft(edit: Draft) {
     const item = configuredItem(edit.config)
     const change = edit.secret
-    const patch = keyPatch(item, change)
+    const patch = keyPatch(change)
     if (change) change.sending = true
     try {
       await persist(withProvider(latest.current, item), patch)
@@ -193,7 +164,7 @@ export function useProviderConfig(
     // A new edit may share the same key but have a newer name. Acknowledge
     // only the fields actually submitted, never replace the newer draft.
     if (change && pending.current?.secret === change) {
-      if (hostedConfig) hasKey.current = !change.clear
+      hasKey.current = !change.clear
       pending.current.secret = undefined
       clearSavedKey(document.activeElement)
     }
@@ -238,12 +209,11 @@ export function useProviderConfig(
     const next = { ...current, ...values }
     let secret = pending.current?.secret
     if (!sameEndpoint(current, next)) {
-      forgetKey()
+      clearInput()
       secret = provider || secret ? { clear: true } : undefined
     } else if (clear !== undefined) {
       // Backspacing to empty clears the credential too, but remounting a
       // revealed input here would take focus away before the next keystroke.
-      if (clear) forgetPreviewKey()
       secret = { clear }
     }
     pending.current = { config: next, secret }
@@ -260,12 +230,11 @@ export function useProviderConfig(
     if (writing.current && change && !change.clear && !change.sending && keyInput.current?.value)
       change.queued = keyInput.current.value
     const done = flush()
-    forgetKey()
+    clearInput()
     try {
       await done
     } finally {
       if (change) change.queued = undefined
-      if (previewKey.current) forgetKey()
     }
   }
 
@@ -277,10 +246,10 @@ export function useProviderConfig(
   useLayoutEffect(() => {
     if (!active) {
       if (pending.current) void leave().catch(() => {})
-      else forgetKey()
+      else clearInput()
     }
-    window.addEventListener('qh:settings-hide', forgetKey)
-    return () => window.removeEventListener('qh:settings-hide', forgetKey)
+    window.addEventListener('qh:settings-hide', clearInput)
+    return () => window.removeEventListener('qh:settings-hide', clearInput)
   }, [active])
   useLayoutEffect(() => stopTimer, [])
 
@@ -305,14 +274,9 @@ export function useProviderConfig(
     return {
       protocol: item.protocol,
       url: item.url,
-      hosted: !!hostedConfig,
-      providerID: hostedConfig && saved ? id : undefined,
+      providerID: saved ? id : undefined,
       preset: item.preset,
-      get token() {
-        if (hostedConfig) return useStored ? undefined : ''
-        const key = previewKey.current
-        return key?.id === id && sameEndpoint(item, key) ? key.value : undefined
-      },
+      token: useStored ? undefined : '',
     }
   }
 

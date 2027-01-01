@@ -713,14 +713,7 @@ async function first(browser, context, cfg) {
   await committed(settings)
   phase = 'kinds'
   assert.equal(await settings.locator('[data-sec=memory], #embeddingModel').count(), 0)
-  await section(settings, 'platform', 'Bot')
-  const beforeBot = (await settingsSnapshot(settings)).version
-  const enable = settings.getByRole('switch', { name: '启用 QQ' })
-  await enable.click()
-  await settings.getByText('功能正在开发，敬请期待。').waitFor()
-  assert.equal(await enable.getAttribute('aria-checked'), 'false')
-  assert.equal(await settings.locator('#channel-qq fieldset :enabled').count(), 0)
-  assert.equal((await settingsSnapshot(settings)).version, beforeBot)
+  assert.equal(await settings.locator('[data-sec=platform], #channel-qq').count(), 0)
   await section(settings, 'voice', '语音')
   const speech = await menuItems(settings, 'tts')
   assert.ok(

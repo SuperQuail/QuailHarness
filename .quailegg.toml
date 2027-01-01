@@ -68,8 +68,8 @@ path = "."
 resolver = "go"
 publish = false
 
-[packages."npm@quail-harness-desktop-prototype"]
-name = "quail-harness-desktop-prototype"
+[packages."npm@quail-harness-desktop"]
+name = "quail-harness-desktop"
 path = "."
 resolver = "npm"
 publish = false

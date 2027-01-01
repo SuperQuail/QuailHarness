@@ -45,8 +45,24 @@ export function routeWarning(error: unknown) {
   if (error.status === 409 && /模型|未配置/.test(error.message)) return '请先在设置中配置可用的主模型。'
 }
 
+const deploymentErrors = [
+  '内置 qh-runner 仅支持 Linux x64 和 ARM64',
+  '缺少内置 qh-runner，请重新安装桌面端',
+  '远端缺少 qh-runner 部署工具，请检查 coreutils 和 sha256sum',
+  '远端 qh-runner 已变更，请核对安装文件和摘要',
+  '无法安装 qh-runner，请检查 ~/.local/bin 权限和符号链接',
+  'qh-runner 校验失败，未替换远端程序',
+  'qh-runner 传输失败，请检查连接和远端磁盘空间',
+  'qh-runner 启动失败，请检查远端架构和执行权限',
+  '此 SSH 连接正在处理，请稍后重试',
+  'qh-runner 正在使用该目录，请先断开已有连接或检查手动服务',
+  '请先完成已有的 qh-runner 安装确认',
+]
+
 // Never echo raw host diagnostics, paths or arguments.
 export function sshDiagnostic(message: string) {
+  const deployment = deploymentErrors.find(text => message.startsWith(text))
+  if (deployment) return deployment
   if (/待核对|结果未知/.test(message)) return message.includes('qh-runner')
     ? '结果未知，请检查 qh-runner 服务，手动重连核对原操作。'
     : '结果未知，请核对原操作，避免重复提交。'

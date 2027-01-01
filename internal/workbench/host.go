@@ -35,6 +35,8 @@ type Options struct {
 	// Assets are the trusted React build files (index.html, app.js, app.css).
 	// When non-nil the host serves them directly and never touches Dist.
 	Assets fs.FS
+	// SSHRunners contains only the native desktop's bundled Linux executables.
+	SSHRunners fs.FS
 	// Window forwards one allow-listed native action to the window host. When
 	// nil, every window request is denied.
 	Window func(action, section string) error
@@ -62,9 +64,12 @@ type host struct {
 	demo          bool
 	ssh           bool
 	sshDisabled   bool
+	sshRunners    fs.FS
 	sshMu         sync.RWMutex
 	sshActions    sync.Mutex
 	sshLogins     map[string]*pendingSSHLogin
+	sshInstalls   map[string]*pendingSSHInstall
+	sshAttempts   map[sshDestination]sshAttempt
 	sshGrants     map[string]sshGrant
 	sshWatches    map[*sshWatch]struct{}
 	sshRevision   atomic.Int64
@@ -132,6 +137,9 @@ func Serve(ctx context.Context, o Options, launch func(string) error) error {
 	}
 	cfg := catalog.Config{DataDir: o.DataDir, Engine: h.engineConfig(), WindowsShell: h.windowsShell, LocalPreferences: h.localPreferences}
 	if !o.DisableSSH && (o.SSH || o.Window != nil) {
+		if o.Window != nil {
+			h.sshRunners = o.SSHRunners
+		}
 		cfg.RequireTransport = true
 		cfg.RemotePolicy = h.sshPolicy
 		cfg.ConnectionChanged = h.sshChanged
@@ -245,15 +253,6 @@ func (h *host) engine(ctx context.Context, id string) (*app.Engine, error) {
 	return e, err
 }
 
-// Perform remote startup and recovery only as part of an explicit user action.
-func (h *host) connect(ctx context.Context, id string) error {
-	e, err := h.manager.Engine(ctx, id)
-	if err != nil {
-		return err
-	}
-	h.online.Store(id, e)
-	return nil
-}
 func (h *host) call(ctx context.Context, q request, emit func(object) error) (object, error) {
 	if err := h.waitServices(ctx, q.Op); err != nil {
 		return nil, err
@@ -285,7 +284,7 @@ func (h *host) call(ctx context.Context, q request, emit func(object) error) (ob
 		return object{"root": root}, nil
 	case "clone":
 		return h.cloneProject(ctx, q)
-	case "sshHosts", "sshEnable", "sshLogin", "sshLogout", "sshAccess", "sshAuthorize", "sshOperations", "disconnect", "reconnect", "sshReconcile":
+	case "sshHosts", "sshEnable", "sshLogin", "sshLogout", "sshInstall", "sshAccess", "sshAuthorize", "sshOperations", "disconnect", "reconnect", "sshReconcile":
 		return h.sshAction(ctx, q)
 	case "botControl":
 		return h.botControl(ctx, q)

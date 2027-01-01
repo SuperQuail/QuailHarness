@@ -94,7 +94,7 @@ func peer(c *net.UnixConn) bool {
 	return err == nil && ok
 }
 
-// Bridge is the only SSH-facing command. It never starts a service.
+// Bridge connects to a manually administered service without changing its roots.
 func Bridge(in io.Reader, out io.Writer) error {
 	dir, err := homeDir()
 	if err != nil {
@@ -181,6 +181,15 @@ func repository(root string) string {
 	return id
 }
 func node(dir string) (string, error) {
+	// Different managed workspaces can open concurrently on the first login.
+	d, err := os.Open(dir)
+	if err != nil {
+		return "", err
+	}
+	defer d.Close()
+	if err = unix.Flock(int(d.Fd()), unix.LOCK_EX); err != nil {
+		return "", err
+	}
 	name := filepath.Join(dir, "node")
 	b, err := os.ReadFile(name)
 	if os.IsNotExist(err) {
@@ -193,6 +202,108 @@ func node(dir string) (string, error) {
 	return key([]any{string(b), os.Geteuid()}), nil
 }
 
+func lockService(dir, name string, mode int) (*os.File, error) {
+	lock, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if unix.Flock(int(lock.Fd()), mode|unix.LOCK_NB) != nil {
+		lock.Close()
+		return nil, core.ErrBusy
+	}
+	return lock, nil
+}
+
+func openService(ctx context.Context, dir, nodeID, root string) (*service, error) {
+	if !valid(Config{Host: "local", Root: root}) {
+		return nil, core.ErrInvalid
+	}
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil || real != root || strings.HasPrefix(root+"/", dir+"/") || strings.HasPrefix(dir+"/", root+"/") {
+		return nil, core.ErrDenied
+	}
+	fileID, err := inode(root)
+	if err != nil {
+		return nil, err
+	}
+	identity := key([]string{nodeID, root, fileID})
+	repo := repository(root)
+	state := filepath.Join(dir, identity)
+	if err = private(state); err != nil {
+		return nil, err
+	}
+	j := &journal{dir: filepath.Join(state, "receipts")}
+	if err = private(j.dir); err != nil {
+		return nil, err
+	}
+	if err = j.scan(); err != nil {
+		return nil, err
+	}
+	r, err := local.New(local.Config{Root: root, StateDir: state})
+	if err != nil {
+		return nil, err
+	}
+	verify := func() bool {
+		p, e := r.WorkspaceRoot(ctx, core.WorkspaceRef{})
+		id, _ := inode(root)
+		return e == nil && p == root && id == fileID && repository(root) == repo
+	}
+	s := newService(ctx, r, root, identity, repo, j, verify)
+	if r.SandboxAvailable() {
+		s.meta.Capabilities = append(s.meta.Capabilities, "sandbox")
+	}
+	return s, nil
+}
+
+// Session runs the bundled service for exactly one authenticated SSH channel.
+// The root is data in the first frame, never part of the remote shell command.
+// A shared account lock excludes manual Serve. Each receipt journal has one owner.
+func Session(ctx context.Context, in io.Reader, out io.Writer) error {
+	server, client := net.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- bridge(client, in, out) }()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var account, workspace *os.File
+	var s *service
+	serveConnection(ctx, server, func(root string) (*service, error) {
+		dir, err := homeDir()
+		if err != nil {
+			return nil, err
+		}
+		bin := filepath.Join(filepath.Dir(dir), ".local", "bin")
+		if strings.HasPrefix(bin+"/", root+"/") || strings.HasPrefix(root+"/", bin+"/") {
+			return nil, core.ErrDenied
+		}
+		account, err = lockService(dir, "lock", unix.LOCK_SH)
+		if err != nil {
+			return nil, err
+		}
+		workspace, err = lockService(dir, "workspace-"+key(root), unix.LOCK_EX)
+		if err != nil {
+			return nil, err
+		}
+		id, err := node(dir)
+		if err != nil {
+			return nil, err
+		}
+		s, err = openService(ctx, dir, id, root)
+		return s, err
+	})
+	cancel()
+	if s != nil {
+		_ = s.runner.Close()
+		s.workers.Wait()
+	}
+	if workspace != nil {
+		workspace.Close()
+	}
+	if account != nil {
+		account.Close()
+	}
+	return <-done
+}
+
 // Serve pins the complete allowlist before accepting any connections.
 func Serve(ctx context.Context, paths ...string) error {
 	if len(paths) == 0 {
@@ -202,14 +313,11 @@ func Serve(ctx context.Context, paths ...string) error {
 	if err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := lockService(dir, "lock", unix.LOCK_EX)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	if unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
-		return core.ErrBusy
-	}
 	nodeID, err := node(dir)
 	if err != nil {
 		return err
@@ -217,45 +325,15 @@ func Serve(ctx context.Context, paths ...string) error {
 	roots := make(map[string]*service)
 	generation := rand.Text()
 	for _, root := range paths {
-		if !valid(Config{Host: "local", Root: root}) || roots[root] != nil {
+		if roots[root] != nil {
 			return core.ErrInvalid
 		}
-		real, e := filepath.EvalSymlinks(root)
-		if e != nil || real != root || strings.HasPrefix(root+"/", dir+"/") || strings.HasPrefix(dir+"/", root+"/") {
-			return core.ErrDenied
-		}
-		fileID, err := inode(root)
+		s, err := openService(ctx, dir, nodeID, root)
 		if err != nil {
 			return err
 		}
-		identity := key([]string{nodeID, root, fileID})
-		repo := repository(root)
-		state := filepath.Join(dir, identity)
-		if err = private(state); err != nil {
-			return err
-		}
-		j := &journal{dir: filepath.Join(state, "receipts")}
-		if err = private(j.dir); err != nil {
-			return err
-		}
-		if err = j.scan(); err != nil {
-			return err
-		}
-		r, err := local.New(local.Config{Root: root, StateDir: state})
-		if err != nil {
-			return err
-		}
-		defer r.Close()
-		verify := func() bool {
-			p, e := r.WorkspaceRoot(ctx, core.WorkspaceRef{})
-			id, _ := inode(root)
-			return e == nil && p == root && id == fileID && repository(root) == repo
-		}
-		s := newService(ctx, r, root, identity, repo, j, verify)
+		defer s.runner.Close()
 		s.meta.Generation = generation
-		if info, err := os.Stat("/usr/bin/bwrap"); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
-			s.meta.Capabilities = append(s.meta.Capabilities, "sandbox")
-		}
 		roots[root] = s
 	}
 	socket, release, err := controlSocket(dir)

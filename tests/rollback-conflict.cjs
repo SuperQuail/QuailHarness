@@ -83,9 +83,7 @@ async function run() {
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
     })
 
-    // Every one of these is the ordinary shell or another feature's own window (a valid
-    // #qh-approval= route belongs to the approval host, not here). None of them may ask
-    // this host for a conflict view, and none of them is required to render one DOM.
+    // A malformed or unhosted link must not read or submit a decision.
     calls = []
     for (const url of [
       pathToFileURL(resolve('dist/index.html')).href + fragment,
@@ -98,15 +96,13 @@ async function run() {
     ]) {
       await page.goto('about:blank')
       await page.goto(url)
-      await page.waitForFunction(() => !!document.querySelector('#titlebar, dialog'))
+      await page.getByRole('heading', { name: 'QuailHarness' }).waitFor()
+      assert.equal(await page.locator('dialog, #titlebar, #composer').count(), 0)
+      assert.ok(await page.evaluate(() => !localStorage.length && !sessionStorage.length))
       await page.waitForTimeout(250)
       assert.equal(calls.length, 0, url)
       assert.equal(await page.evaluate(() => window.rollbackOptions.length), 0, url)
     }
-    await page.evaluate(() => {
-      localStorage.clear()
-      sessionStorage.clear()
-    })
 
     // Navigates and waits for the window itself: it is a standalone decision window.
     async function load(overrides = {}, status = 200, type = 'application/json') {

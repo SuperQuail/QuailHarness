@@ -15,7 +15,6 @@ import {
 import type { ModelOption } from '../lib/models'
 import { combinedLevels, modelEffort } from '../lib/reasoning'
 import { permissionCeiling, useHostDocument } from '../lib/hostSettings'
-import { uid } from '../lib/storage'
 import { ModelSelect } from '../workspace/ModelList'
 
 const empty: Agent = {
@@ -46,7 +45,7 @@ export function Agents({ prefs, update, models, requestedId }: Props) {
   const agents = roles.filter(isSubAgent)
   // A host caps what this window may grant. Tiers above the cap stay listed but
   // cannot be picked, and a limit already stored above the cap is left as it is.
-  const ceiling = host.hosted ? permissionCeiling(host.maxPermission) : tiers
+  const ceiling = permissionCeiling(host.maxPermission)
   const limits = [
     { value: '', label: '跟随会话' },
     ...tiers.map((value) => ({
@@ -109,7 +108,7 @@ export function Agents({ prefs, update, models, requestedId }: Props) {
   function save() {
     const agent: Agent = {
       ...draft,
-      id: draft.id || uid(),
+      id: draft.id || crypto.randomUUID(),
       name: draft.name.trim(),
       job: draft.job.trim(),
       prompt: draft.prompt.trim(),

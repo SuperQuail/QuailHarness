@@ -6,22 +6,19 @@ import { domAnimation, LazyMotion } from 'motion/react'
 import { createRoot } from 'react-dom/client'
 import { Minus, X, AppWindow, PanelLeft, Copy, Square } from 'lucide-react'
 import { Button, Dialog, IconButton } from '@quail/ui'
-import { flushHostSettings, hostedSettings, saveHostSettings, useHostSettings } from './lib/hostSettings'
+import { flushHostSettings, saveHostSettings, useHostSettings } from './lib/hostSettings'
 import type { Section } from './lib/preferences'
-import { exitDecision, hosted, hostWindow, nativeWindow, standalone, useNativeClose, useSettingsPage, type WindowAction } from './lib/windows'
+import { exitDecision, hostWindow, nativeWindow, standalone, useNativeClose, useSettingsPage, type WindowAction } from './lib/windows'
 import { HostedWorkspace } from './workspace/HostedWorkspace'
-import { Workspace } from './workspace/Workspace'
 import { BotTitleSlot } from './workspace/Rail'
 import { usePanel } from './workspace/usePanel'
-import { tokenOf } from './workspace/host'
+import { hosted, tokenOf } from './workspace/host'
 import { markFirstPaint } from './lib/startup'
 import { Settings } from './settings/Settings'
 import { approvalPage } from './WorkspaceApproval'
-import { rollbackConflictPage, rollbackConflictPreview } from './RollbackConflict'
+import { rollbackConflictPage } from './RollbackConflict'
 import './styles.css'
 import './dialogs.css'
-
-const Workbench = hosted ? HostedWorkspace : Workspace
 
 // Text inputs match :focus-visible even on pointer clicks. Only show their
 // navigation cue when moving between controls with the keyboard.
@@ -55,7 +52,7 @@ function watchMaximized(onChange: () => void) {
 function Desktop() {
   useEffect(markFirstPaint, [])
   const host = useHostSettings()
-  const { settings, config, setConfig, openSettings, closeSettings } = useSettingsPage(host.config)
+  const { settings, config, openSettings, closeSettings } = useSettingsPage(host.config)
   const [state, setState] = useState<'open' | 'minimized' | 'closed'>('open')
   const maximized = useSyncExternalStore(watchMaximized, isMaximized)
   const [error, setError] = useState('')
@@ -82,7 +79,7 @@ function Desktop() {
     if (!window.dispatchEvent(check)) {
       throw Error(check.detail.message || '请先保存或取消正在编辑的内容。')
     }
-    if (hostedSettings && settings) {
+    if (settings) {
       await flushHostSettings()
       if (host.ready) await saveHostSettings()
     }
@@ -120,7 +117,7 @@ function Desktop() {
     exitPending.current = true
     setDeciding(true)
     try {
-      if (confirm && hostedSettings) await flushHostSettings()
+      if (confirm) await flushHostSettings()
       if (nativeWindow) {
         const done = await exitDecision(exitTicket, confirm ? 'confirm' : 'cancel')
         if (!done) setError('请先在设置窗口处理未保存的更改。')
@@ -215,7 +212,7 @@ function Desktop() {
       {!!error && (
         <div role="alert" className="flex shrink-0 items-center gap-2 bg-sidebar px-3 py-1 text-xs">
           <span className="wrap-anywhere flex-1">{error}</span>
-          {hosted && settings && (
+          {settings && (
             <Button size="sm" onClick={() => void leaveSettings()}>
               重试
             </Button>
@@ -227,10 +224,10 @@ function Desktop() {
       )}
       {!standalone && (
         <BotTitleSlot value={botSlot}>
-          <Workbench visible={visible && !settings} closed={state === 'closed'} config={config} onConfig={setConfig} openSettings={open} rail={rail} />
+          <HostedWorkspace visible={visible && !settings} closed={state === 'closed'} config={config} openSettings={open} rail={rail} />
         </BotTitleSlot>
       )}
-      {settings && <Settings visible={visible} onBack={() => void leaveSettings()} onConfig={setConfig} />}
+      {settings && <Settings visible={visible} onBack={() => void leaveSettings()} />}
       {exitTicket !== null && (
         <Dialog
           open
@@ -274,16 +271,27 @@ function Desktop() {
 
 const approval = standalone || hosted ? null : approvalPage()
 const conflict = standalone || hosted ? null : rollbackConflictPage()
-const preview = standalone || hosted ? null : rollbackConflictPreview()
+
+function LaunchHelp() {
+  return (
+    <main className="grid h-dvh place-content-center gap-2 p-6 text-center">
+      <h1 className="text-lg font-semibold">QuailHarness</h1>
+      <p className="text-sm text-muted">
+        {standalone ? '请在 QuailHarness 侧栏打开设置。' : '请启动 QuailHarness 或打开工作台提供的链接。'}
+      </p>
+    </main>
+  )
+}
+
 createRoot(document.getElementById('app')!).render(
   <StrictMode>
     <LazyMotion features={domAnimation}>
       <WindowScrollbars />
-      {approval ?? conflict ?? preview ?? (
+      {approval ?? conflict ?? (hosted ? (
         <Appearance>
           <Confirmations><Desktop /></Confirmations>
         </Appearance>
-      )}
+      ) : <LaunchHelp />)}
     </LazyMotion>
   </StrictMode>,
 )

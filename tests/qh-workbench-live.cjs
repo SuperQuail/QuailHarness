@@ -74,7 +74,8 @@ async function run() {
     })
     phase = 'desktop'
     await page.goto(url.origin + '/index.html')
-    for (const id of ['titlebar', 'rail', 'settingsButton', 'entry', 'inspect']) await page.locator('#' + id).waitFor()
+    await page.getByRole('heading', { name: 'QuailHarness' }).waitFor()
+    assert.equal(await page.locator('#titlebar, #entry').count(), 0)
     phase = 'host'
     const [initial, subscription] = await Promise.all([
       page.waitForResponse(r => op(r.request()) === 'bootstrap'),
@@ -82,6 +83,7 @@ async function run() {
       page.goto(url.href),
     ])
     const { revision } = await initial.json()
+    for (const id of ['titlebar', 'rail', 'settingsButton', 'entry', 'inspect']) await page.locator('#' + id).waitFor()
     assert.ok(Number.isSafeInteger(revision) && revision >= 0)
     assert.equal(subscription.status(), 200)
     assert.match(subscription.headers()['content-type'], /ndjson/)

@@ -1,7 +1,7 @@
 // Offline model settings and the layout of the controls in a real conversation.
 const { chromium } = require('playwright-core')
 const { resolve } = require('node:path')
-const { pathToFileURL } = require('node:url')
+const { mountHost } = require('./ui/host.cjs')
 const assert = require('node:assert/strict')
 
 async function run() {
@@ -9,11 +9,11 @@ async function run() {
   try {
     const page = await browser.newPage({ viewport: { width: 1060, height: 750 }, offline: true })
     const errors = []
-    page.setDefaultTimeout(4000)
+    page.setDefaultTimeout(8500)
     page.on('pageerror', e => errors.push(e.message))
     page.on('dialog', d => { errors.push(d.type()); return d.dismiss() })
-    const root = resolve(process.argv[2] || 'dist')
-    await page.goto(pathToFileURL(resolve(root, 'settings.html')).href + '#model')
+    const host = await mountHost(page, { root: process.argv[2], errors })
+    await page.goto(host.url + '/settings/model')
     const trigger = page.locator('#qm-list [data-ref="gpt5"] [data-act=edit]')
     const dialog = page.getByRole('dialog', { name: '编辑模型' })
     const click = name => dialog.getByRole('button', { name, exact: true }).click()
@@ -131,6 +131,7 @@ async function run() {
       ['跟随父 Agent', '模型默认', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
     await page.click('.effort-options [data-value=xhigh]')
     await page.click('#editor [type=submit]')
+    await page.locator('aside header span[role=status]').waitFor({ state: 'detached' })
     await page.reload()
     assert.equal(await page.innerText('#roleEffort'), 'xhigh')
     await page.click('#roleModel')
@@ -139,10 +140,12 @@ async function run() {
     await page.click('#roleEffort')
     await page.getByRole('menuitemradio', { name: '跟随父 Agent' }).click()
     await page.click('#editor [type=submit]')
+    await page.locator('aside header span[role=status]').waitFor({ state: 'detached' })
     await page.reload()
     assert.equal(await page.innerText('#roleEffort'), '跟随父 Agent')
     assert.equal(await page.innerText('#roleModel'), '跟随会话')
-    await page.goto(pathToFileURL(resolve(root, 'index.html')).href)
+    await page.goto(host.url)
+    await page.locator('#composer[aria-busy=false] #rights:enabled').waitFor()
     const composer = page.locator('#composer')
     await page.locator('#titlebar').click()
     const rights = composer.locator('#rights')
@@ -210,7 +213,8 @@ async function run() {
     assert.deepEqual(await page.locator('.effort-options [data-value]').evaluateAll(items => items.map(item => item.dataset.value)),
       ['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
     await page.locator('[role=menu] [data-value=xhigh]').click()
-    assert.equal(await page.innerText('#effort'), 'Xhigh')
+    await page.locator('#composer[aria-busy=false] #effort').getByText('Xhigh', { exact: true }).waitFor()
+    assert.equal(host.sessions[0].reasoningEffort, 'xhigh')
     await capture('effort-left')
     await page.click('#effort')
     const menu = page.locator('.effort-options')

@@ -2,15 +2,12 @@ import { useEffect, useState } from 'react'
 import { call, type HostSession, type SearchPage } from './host'
 import { pageSize } from './workbench'
 import { Button, Dialog, SearchInput } from '@quail/ui'
-import { PROJECTS } from './examples'
-import { globalId, matches } from './sessions'
-import type { Session } from './types'
 
 type SearchRow = { id: string; title: string; detail: string; pick: () => void }
-type SearchProps = { onClose: () => void } & (
-  | { sessions: Session[]; select: (id: string) => void }
-  | { find: (query: string, found: HostSession[]) => SearchRow[] }
-)
+type SearchProps = {
+  onClose: () => void
+  find: (query: string, found: HostSession[]) => SearchRow[]
+}
 
 function useSearch(text: string) {
   const [request, setRequest] = useState<{ text: string; before?: string }>({ text: '' })
@@ -52,22 +49,15 @@ export function SearchDialog(props: SearchProps) {
   const { onClose } = props
   const [query, setQuery] = useState('')
   const text = query.trim().toLowerCase()
-  const search = useSearch('find' in props ? text : '')
-  const results = 'find' in props
-    ? props.find(text, search.sessions ?? [])
-    : props.sessions.filter((s) => s.id !== globalId && matches(s, query)).map((s) => ({
-        id: s.id,
-        title: s.title,
-        detail: `${PROJECTS.find((p) => p.id === s.project)?.name} · ${s.messages.length} 条消息`,
-        pick: () => props.select(s.id),
-      }))
+  const search = useSearch(text)
+  const results = props.find(text, search.sessions ?? [])
   return (
     <Dialog title="搜索会话" onClose={onClose}>
       <SearchInput
         id="searchField"
         data-autofocus
         aria-label="搜索会话"
-        placeholder={'find' in props ? '按会话、任务、项目或目录搜索' : '按标题或内容搜索'}
+        placeholder="按会话、任务、项目或目录搜索"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
@@ -100,7 +90,7 @@ export function SearchDialog(props: SearchProps) {
           : search.error ? <div role="alert" className="text-xs text-negative">{search.error}
             <Button size="sm" variant="ghost" onClick={search.retry}>重试</Button>
           </div> : search.next ? <Button size="sm" variant="ghost" onClick={search.more}>更多结果</Button>
-            : !results.length && !search.partial && <p className="py-3 text-xs text-muted">{'find' in props && !text ? '输入关键词搜索全部会话' : '没有匹配的会话。'}</p>}
+            : !results.length && !search.partial && <p className="py-3 text-xs text-muted">{!text ? '输入关键词搜索全部会话' : '没有匹配的会话。'}</p>}
         {search.partial && <p role="status" className="text-xs text-muted">部分工作区暂时无法搜索</p>}
       </div>
     </Dialog>

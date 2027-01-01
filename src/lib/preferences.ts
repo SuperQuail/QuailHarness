@@ -1,5 +1,4 @@
-import { cleanCatalog, initialCatalog, kinds, modelOptions, protocols, type ModelOption } from './models'
-import { load } from './storage'
+import { kinds, protocols, type ModelOption } from './models'
 import { modelEffort, reasoningLevels } from './reasoning'
 
 export const permissions = {
@@ -53,7 +52,7 @@ export interface Agent {
   limit: Permission | ''
   delegate: boolean
 }
-export type Section = 'general' | 'context' | 'voice' | 'model' | 'agent' | 'environment' | 'platform'
+export type Section = 'general' | 'context' | 'voice' | 'model' | 'agent' | 'environment'
 export interface EnvironmentSettings {
   autoDiscover: boolean
   extraPath: string[]
@@ -141,13 +140,6 @@ export const builtInRoles: Agent[] = [
     delegate: false,
   },
 ]
-export const keys = {
-  public: 'quail.public.v2',
-  preferences: 'quail.preferences.v2',
-  models: 'quail.models.v2',
-  memory: 'quail.memories.v2',
-  font: 'quail.fontSize',
-}
 export const defaults: Preferences = {
   fontSize: 14,
   sendKey: 'Enter',
@@ -160,43 +152,6 @@ export const defaults: Preferences = {
   asrAdapter: '',
   tts: '',
 }
-export function readPreferences(): Preferences {
-  const p = {
-    ...defaults,
-    fontSize: Number(load(keys.font, 14)),
-    ...load<Partial<Preferences>>(keys.preferences, {}),
-  }
-  const roles = Array.isArray(p.roles)
-    ? p.roles.filter((r) => r && typeof r.id === 'string' && typeof r.name === 'string')
-    : []
-  return {
-    ...p,
-    windowsShell: readWindowsShell(p.windowsShell),
-    environment: readEnvironment(p.environment),
-    roles: (roles.length ? roles : builtInRoles).map(({ id, name, job, model, reasoningEffort, prompt, skills, limit, delegate }) => ({
-      id,
-      name,
-      job,
-      model,
-      reasoningEffort: typeof reasoningEffort === 'string' ? reasoningEffort : undefined,
-      prompt,
-      skills,
-      limit: limit === '' ? '' : readPermission(limit, '工作区只读'),
-      delegate,
-    })),
-    permission: readPermission(p.permission, defaults.permission),
-    reasoningEffort: typeof p.reasoningEffort === 'string' ? p.reasoningEffort : '',
-    mode: Object.hasOwn(modes, p.mode) ? p.mode : defaults.mode,
-    fontSize: [13, 14, 15, 16].includes(p.fontSize) ? p.fontSize : 14,
-    sendKey: p.sendKey === 'Ctrl + Enter' ? p.sendKey : 'Enter',
-  }
-}
-export const initialConfig: PublicConfig = publicConfig({
-  ...defaults,
-  defaultModel: initialCatalog.defaultModel,
-  models: modelOptions(initialCatalog),
-})
-
 export function publicConfig(value: PublicConfig): PublicConfig {
   const models = value.models
     .filter(
@@ -226,19 +181,4 @@ export function publicConfig(value: PublicConfig): PublicConfig {
     defaultModel: selected?.id ?? '',
     tts: models.find((m) => m.kind === 'tts' && m.id === value.tts)?.id ?? '',
   }
-}
-
-export function readConfig(data: PublicConfig = load(keys.public, initialConfig)): PublicConfig {
-  if (!Array.isArray(data?.models)) return initialConfig
-  // Older workspace snapshots only carried the display name. Restore public fields from the catalog.
-  if (data.models.some((m) => m && typeof m.request !== 'string')) {
-    try {
-      const models = modelOptions(cleanCatalog(load(keys.models, initialCatalog)))
-      const byId = new Map(models.map((m) => [m.id, m]))
-      return publicConfig({ ...data, models: data.models.map((m) => byId.get(m?.id) ?? m) })
-    } catch {
-      return publicConfig(data)
-    }
-  }
-  return publicConfig(data)
 }

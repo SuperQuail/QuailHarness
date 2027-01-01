@@ -7,12 +7,15 @@ import (
 	"io/fs"
 )
 
-// distEmbed holds the React build that scripts/build-desktop.sh copies in
-// before building with -tags desktop_embed. It is never committed, so a clean
-// checkout still builds without this tag.
+// The build overlay supplies these files. Keep the runners out of the web FS.
 //
 //go:embed dist-embed/index.html dist-embed/app.js dist-embed/app.css
 var distEmbed embed.FS
+
+//go:embed dist-embed/runners/linux-amd64/qh-runner dist-embed/runners/linux-arm64/qh-runner
+var runnerEmbed embed.FS
+
+func embeddedRunners() (fs.FS, error) { return fs.Sub(runnerEmbed, "dist-embed/runners") }
 
 // embeddedAssets returns the built React files as the host serves them. The
 // workbench then never touches -dist.

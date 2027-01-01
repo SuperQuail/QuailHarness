@@ -1,21 +1,12 @@
-import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import {
-  ChevronRight,
-  File,
-  Folder,
-  Pencil,
-  Search,
-  Terminal,
-} from 'lucide-react'
-import { Actions, Button, Collapse, Dialog, OverlayScrollbar, cn } from '@quail/ui'
-import { OperationDetail } from './OperationDetail'
-import { ActivityBlock, ActivitySection } from './RunActivity'
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ChevronRight, Folder } from 'lucide-react'
+import { Actions, Button, Dialog, OverlayScrollbar, cn } from '@quail/ui'
+import { ActivityBlock } from './RunActivity'
 import { CopyText, Markdown } from './Markdown'
 import { FileReferenceText } from './FileMentions'
 import { call, type ImageFile, type MessageImage, type Target } from './host'
 import { imageFormats, SpeakButton } from './hostMedia'
-import { botName, globalId } from './sessions'
-import type { ImageAttachment, Part, Step, WorkspaceSession } from './types'
+import { botName, globalId, type ImageAttachment, type Part, type Session } from './types'
 
 const Inline = memo(function Inline({ text }: { text: string }) {
   return (
@@ -32,51 +23,6 @@ const Inline = memo(function Inline({ text }: { text: string }) {
     </>
   )
 })
-const icons = { directory: Folder, edit: Pencil, terminal: Terminal, file: File, search: Search }
-function Operation({ step, initial }: { step: Step; initial: boolean }) {
-  const detailId = useId()
-  const [open, setOpen] = useState(initial)
-  const Icon = icons[step.icon]
-  return (
-    <div>
-      <Button
-        data-action="step"
-        variant="ghost"
-        aria-expanded={open}
-        aria-controls={open ? detailId : undefined}
-        className="h-auto min-h-8 w-full justify-start gap-2 rounded-md px-1 py-0.5 text-left text-[.95em] font-normal"
-        onClick={() => setOpen((value) => !value)}
-      >
-        <ChevronRight
-          size={14}
-          className={cn('text-muted transition-transform duration-200', open && 'rotate-90')}
-        />
-        <Icon size={14} className="text-muted" />
-        <span className="truncate">{step.label}</span>
-        <span className="shrink-0 text-[.92em] text-muted tabular-nums">{step.meta}</span>
-      </Button>
-      <Collapse open={open}>
-        <div
-          id={detailId}
-          className="pt-0.5 pr-1 pb-2.5 pl-12 text-[.92em] leading-[1.7] text-neutral-700 max-sm:pl-5"
-        >
-          <OperationDetail step={step} />
-        </div>
-      </Collapse>
-    </div>
-  )
-}
-function OperationGroup({ part, initial }: { part: Extract<Part, { t: 'steps' }>; initial: boolean }) {
-  const [open, setOpen] = useState(true)
-  return (
-    <ActivitySection kind="steps" open={open} toggle={() => setOpen(!open)}
-      meta={<span className="text-muted tabular-nums">{part.total}</span>}>
-      {part.items.map((step, i) => (
-        <Operation key={i} step={step} initial={initial && i === 3} />
-      ))}
-    </ActivitySection>
-  )
-}
 type Events = {
   select?: (id: string) => void
   openAgent?: (id: string) => void
@@ -130,7 +76,7 @@ function HistoryImage({ target, image, reuseImage }: Pick<Events, 'reuseImage'> 
   </>
 }
 
-function Block({ part, initial, rich, select, reuseImage, openAgent }: Events & { part: Part; initial: boolean; rich?: boolean }) {
+function Block({ part, rich, select, reuseImage, openAgent }: Events & { part: Part; rich?: boolean }) {
   switch (part.t) {
     case 'images':
       return <div className="flex min-w-0 flex-wrap gap-2">
@@ -141,10 +87,6 @@ function Block({ part, initial, rich, select, reuseImage, openAgent }: Events & 
       </div>
     case 'activity':
       return <ActivityBlock part={part} openAgent={openAgent} />
-    case 'sketch':
-      return (
-        <img src={part.preview} alt={part.text} className="w-full max-w-md rounded-lg border border-line" />
-      )
     case 'p':
       if (rich) return <Markdown text={part.text} />
       return (
@@ -154,18 +96,6 @@ function Block({ part, initial, rich, select, reuseImage, openAgent }: Events & 
             : <Inline text={part.text} />}
         </p>
       )
-    case 'ul':
-      return (
-        <ul className="list-disc space-y-0.5 pl-5">
-          {part.items.map((item, i) => (
-            <li key={i}>
-              <Inline text={item} />
-            </li>
-          ))}
-        </ul>
-      )
-    case 'steps':
-      return <OperationGroup part={part} initial={initial} />
     case 'dispatch':
       return (
         <Button
@@ -185,14 +115,13 @@ function Block({ part, initial, rich, select, reuseImage, openAgent }: Events & 
 export type ScrollPositions = Map<string, { top: number; follow: boolean }>
 type Props = Events & {
   agent?: { name: string; side: boolean; positions: ScrollPositions }
-  hosted?: boolean
   loading?: boolean
   busyLabel?: string
   earlier?: { next: string; loading?: boolean; error?: string; load: () => void }
-  session: WorkspaceSession
+  session: Session
   fontSize: number
 }
-export function Conversation({ session, fontSize, hosted, loading, busyLabel, earlier, agent, ...events }: Props) {
+export function Conversation({ session, fontSize, loading, busyLabel, earlier, agent, ...events }: Props) {
   const panel = useRef<HTMLElement>(null)
   const article = useRef<HTMLElement>(null)
   const positions = useRef<ScrollPositions>(agent?.positions ?? new Map())
@@ -229,7 +158,7 @@ export function Conversation({ session, fontSize, hosted, loading, busyLabel, ea
     const scroll = panel.current!
     if (loading) return
     const saved = positions.current.get(session.id)
-    const position = saved ?? { top: 0, follow: !!hosted }
+    const position = saved ?? { top: 0, follow: true }
     positions.current.set(session.id, position)
     function restore() {
       if (scroll.clientHeight) scroll.scrollTop = position.follow ? scroll.scrollHeight : position.top
@@ -240,7 +169,6 @@ export function Conversation({ session, fontSize, hosted, loading, busyLabel, ea
       position.follow = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 24
     }
     restore()
-    if (!hosted && !saved) remember()
     // Cumulative previews change the height without adding another message.
     const observer = new ResizeObserver(() => {
       if (position.follow) restore()
@@ -252,7 +180,7 @@ export function Conversation({ session, fontSize, hosted, loading, busyLabel, ea
       observer.disconnect()
       scroll.removeEventListener('scroll', remember)
     }
-  }, [session.id, hosted, loading])
+  }, [session.id, loading])
   // An explicit send (including append) follows bottom once and resumes
   // bottom-following until the reader scrolls away from the bottom.
   useLayoutEffect(() => {
@@ -283,7 +211,7 @@ export function Conversation({ session, fontSize, hosted, loading, busyLabel, ea
         ref={panel}
         onScroll={event => {
           const scroll = event.currentTarget
-          if (hosted && !global && !loading && !earlier?.error && scroll.scrollTop <= 1 && scroll.scrollHeight > scroll.clientHeight) loadEarlier()
+          if (!global && !loading && !earlier?.error && scroll.scrollTop <= 1 && scroll.scrollHeight > scroll.clientHeight) loadEarlier()
         }}
         className={cn(
           'peer h-full overflow-y-auto [scrollbar-width:none] forced-colors:[scrollbar-width:auto] px-10 max-[1180px]:px-7 max-[860px]:px-4',
@@ -325,12 +253,12 @@ export function Conversation({ session, fontSize, hosted, loading, busyLabel, ea
                   : <span className={m.sender ? undefined : 'sr-only'}>{m.sender || '你'}</span>)
                   : <b className="text-[13px] font-semibold text-ink">{agent?.name ?? (global ? botName : 'QuailHarness')}</b>}
                 {m.time && <time>{m.time}</time>}
-                {hosted && m.role === 'bot' && m.parts.some(part => part.t === 'p' && part.text) && (
+                {m.role === 'bot' && m.parts.some(part => part.t === 'p' && part.text) && (
                   <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                     <CopyText label="复制回复" text={m.parts.flatMap(part => part.t === 'p' ? [part.text] : []).join('\n')} />
                   </div>
                 )}
-                {hosted && m.role === 'bot' && (
+                {m.role === 'bot' && (
                   <SpeakButton text={m.parts.flatMap(part => part.t === 'p' ? [part.text] : []).join('\n')} />
                 )}
               </div>
@@ -341,7 +269,7 @@ export function Conversation({ session, fontSize, hosted, loading, busyLabel, ea
                 )}
               >
                 {m.parts.map((part, j) => (
-                  <Block key={j} part={part} rich={hosted && m.role === 'bot'} initial={i === 1 && j === 0} {...events} />
+                  <Block key={j} part={part} rich={m.role === 'bot'} {...events} />
                 ))}
               </div>
             </div>

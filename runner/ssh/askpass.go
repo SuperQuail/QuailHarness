@@ -140,6 +140,7 @@ func DialWithPassword(ctx context.Context, cfg Config, passphrase string) (*Clie
 	if err := checkPasswordRoute(ctx, args); err != nil {
 		return nil, err
 	}
+	args[len(args)-1] = cfg.command()
 	return dialWithPassword(ctx, cfg, passphrase, hostexec.Command("ssh", args...))
 }
 
@@ -168,7 +169,7 @@ func dialWithPassword(ctx context.Context, cfg Config, passphrase string, cmd *e
 	}()
 	defer func() { cancel(); <-done }()
 	c := newClient(cfg)
-	c.open = func() (io.ReadWriteCloser, error) { return start(cfg.Host) }
+	c.open = func() (io.ReadWriteCloser, error) { return start(cfg) }
 	if err := c.handshake(ctx, conn); err != nil {
 		return nil, err
 	}

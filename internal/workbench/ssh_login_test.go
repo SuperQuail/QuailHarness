@@ -1,12 +1,16 @@
 package workbench
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -15,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	catalog "github.com/superquail/quailharness/app/workbench"
@@ -76,6 +81,12 @@ func testHostKey(t *testing.T) ssh.Signer {
 }
 
 func TestSSHDirectLogin(t *testing.T) {
+	t.Run("manual", func(t *testing.T) { testSSHDirectLogin(t, false, false) })
+	t.Run("bundled", func(t *testing.T) { testSSHDirectLogin(t, true, false) })
+	t.Run("restricted", func(t *testing.T) { testSSHDirectLogin(t, true, true) })
+}
+
+func testSSHDirectLogin(t *testing.T, bundled, manual bool) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -84,7 +95,11 @@ func TestSSHDirectLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := " " + rand.Text() + " "
-	var attempts, bridges atomic.Int32
+	var attempts, bridges, uploads atomic.Int32
+	auto := bundled && !manual
+	var stall atomic.Bool
+	waiting := make(chan struct{}, 1)
+	runner := []byte("arm64 fixture\x00\n")
 	signer := testHostKey(t)
 	cfg := &ssh.ServerConfig{PasswordCallback: func(c ssh.ConnMetadata, value []byte) (*ssh.Permissions, error) {
 		attempts.Add(1)
@@ -117,12 +132,51 @@ func TestSSHDirectLogin(t *testing.T) {
 					}
 					r := <-reqs
 					var exec struct{ Command string }
-					if r == nil || r.Type != "exec" || ssh.Unmarshal(r.Payload, &exec) != nil || exec.Command != `"$HOME/.local/bin/qh-runner" bridge` {
+					if r == nil || r.Type != "exec" || ssh.Unmarshal(r.Payload, &exec) != nil ||
+						!auto && exec.Command != `"$HOME/.local/bin/qh-runner" bridge` ||
+						auto && (!strings.HasPrefix(exec.Command, "exec /bin/sh -c ") || strings.Contains(exec.Command, "/srv/")) {
 						t.Error("unexpected channel request")
 						return
 					}
-					bridges.Add(1)
 					_ = r.Reply(true, nil)
+					if auto {
+						if bridges.Load() == 0 {
+							io.WriteString(stream, "QH1 manual\n")
+						} else {
+							hash := fmt.Sprintf("%x", sha256.Sum256(runner))
+							current := "managed"
+							if uploads.Load() == 0 || stall.Load() {
+								current = "missing"
+							}
+							fmt.Fprintf(stream, "QH1 arm64 %s\n", current)
+							line, err := bufio.NewReader(stream).ReadString('\n')
+							if err != nil {
+								stream.Close()
+								continue // canceled before upload
+							}
+							if line != fmt.Sprintf("%s %d\n", hash, len(runner)) {
+								t.Error("wrong runner selected")
+								return
+							}
+							if current == "missing" {
+								io.WriteString(stream, "QH1 upload\n")
+								got := make([]byte, len(runner))
+								if _, err := io.ReadFull(stream, got); err != nil || !bytes.Equal(got, runner) {
+									t.Error("invalid runner upload")
+									return
+								}
+								uploads.Add(1)
+								if stall.Load() {
+									waiting <- struct{}{}
+									_, _ = io.Copy(io.Discard, stream)
+									stream.Close()
+									continue
+								}
+							}
+							io.WriteString(stream, "QH1 ready\n")
+						}
+					}
+					bridges.Add(1)
 					serveTestBridge(stream)
 				}
 			})
@@ -131,6 +185,9 @@ func TestSSHDirectLogin(t *testing.T) {
 	defer func() { listener.Close(); wg.Wait() }()
 	h := policyHost(t)
 	h.window = func(string, string) error { return nil }
+	if bundled {
+		h.sshRunners = fstest.MapFS{"linux-arm64/qh-runner": {Data: runner}}
+	}
 	h.dataDir, h.life = t.TempDir(), t.Context()
 	config := catalog.Config{DataDir: h.dataDir, Engine: h.engineConfig(), RequireTransport: true, RemotePolicy: h.sshPolicy, ConnectionChanged: h.sshChanged, Remote: h.dialSSH}
 	h.manager, err = catalog.Open(t.Context(), config)
@@ -146,6 +203,7 @@ func TestSSHDirectLogin(t *testing.T) {
 	p.ok(object{"op": "sshEnable", "decision": "confirm"})
 	p.fail(object{"op": "sshLogin", "login": input}, 403, "")
 	p.fail(object{"op": "bootstrap", "login": input}, 400, "")
+	p.fail(object{"op": "bootstrap", "manualRunner": true}, 400, "")
 	challenge := p.ok(login)
 	if challenge["host"] != target || challenge["fingerprint"] != ssh.FingerprintSHA256(signer.PublicKey()) || challenge["sshLoginID"] != nil {
 		t.Fatal("missing fingerprint challenge")
@@ -164,11 +222,35 @@ func TestSSHDirectLogin(t *testing.T) {
 		t.Fatal("login granted directory access")
 	}
 	open := object{"op": "open", "host": strings.ToLower(target), "root": "/srv/demo", "permission": "read", "decision": "confirm", "sshLoginID": key}
+	if manual {
+		open["manualRunner"] = true
+	}
 	p.fail(open, 409, "已失效")
 	open["host"], open["root"] = target, "/srv/denied"
 	p.fail(open, 403, "根目录")
 	open["root"] = "/srv/demo"
-	id := p.ok(open)["id"].(string)
+	opened := p.ok(open)
+	if auto {
+		offer := opened["runnerInstall"].(object)
+		if offer["host"] != target || offer["root"] != open["root"] || offer["arch"] != "arm64" || uploads.Load() != 0 {
+			t.Fatal("unexpected installation prompt")
+		}
+		p.fail(object{"op": "sshInstall", "token": "wrong", "decision": "confirm"}, 409, "已失效")
+		p.fail(object{"op": "sshInstall", "token": offer["token"], "decision": "confirm", "root": "/other"}, 400, "")
+		p.ok(object{"op": "sshInstall", "token": offer["token"], "decision": "cancel"})
+		p.fail(object{"op": "sshInstall", "token": offer["token"], "decision": "confirm"}, 409, "已失效")
+		if uploads.Load() != 0 || len(h.sshInstalls) != 0 {
+			t.Fatal("cancellation uploaded or kept a pending install")
+		}
+		offer = p.ok(open)["runnerInstall"].(object)
+		confirm := object{"op": "sshInstall", "token": offer["token"], "decision": "confirm"}
+		opened = p.ok(confirm)
+		p.fail(confirm, 409, "已失效")
+		if uploads.Load() != 1 || len(h.sshInstalls) != 0 {
+			t.Fatal("expected one confirmed upload")
+		}
+	}
+	id := opened["id"].(string)
 	p.fail(open, 409, "已失效")
 	w, err := h.manager.Workspace(t.Context(), id)
 	if err != nil || w.Host != target || w.NodeID != sshtarget.Node(target) || h.manager.Connection(id).State != catalog.Ready || attempts.Load() != 1 || bridges.Load() != 2 {
@@ -201,7 +283,7 @@ func TestSSHDirectLogin(t *testing.T) {
 	retry := p.ok(login)["sshLoginID"]
 	open["sshLoginID"] = retry
 	p.fail(open, 409, "已失效")
-	p.ok(object{"op": "reconnect", "workspaceID": id, "sshLoginID": retry, "permission": "read", "decision": "confirm"})
+	p.ok(object{"op": "reconnect", "workspaceID": id, "sshLoginID": retry, "permission": "read", "decision": "confirm", "manualRunner": manual})
 	p.ok(object{"op": "disconnect", "workspaceID": id})
 	pending := p.ok(login)["sshLoginID"].(string)
 	session := h.sshLogins[pending].session
@@ -211,6 +293,39 @@ func TestSSHDirectLogin(t *testing.T) {
 	}
 	pending = p.ok(login)["sshLoginID"].(string)
 	session = h.sshLogins[pending].session
+	if auto {
+		stall.Store(true)
+		reconnect := object{"op": "reconnect", "workspaceID": id, "sshLoginID": pending, "permission": "read", "decision": "confirm"}
+		offer := p.ok(reconnect)["runnerInstall"].(object)
+		// A second directory can await consent independently.
+		open["root"], open["sshLoginID"] = "/srv/other", p.ok(object{"op": "sshLogin", "decision": "confirm", "login": input})["sshLoginID"]
+		other := p.ok(open)["runnerInstall"].(object)
+		if other["token"] == offer["token"] || len(h.sshInstalls) != 2 {
+			t.Fatal("independent offers not retained")
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := h.sshAction(ctx, request{Op: "sshInstall", Token: offer["token"].(string), Decision: "confirm"})
+			done <- err
+		}()
+		select {
+		case <-waiting:
+		case <-ctx.Done():
+			t.Fatal("did not reach transfer")
+		}
+		p.ok(object{"op": "sshInstall", "token": other["token"], "decision": "cancel"})
+		p.fail(reconnect, 409, "正在处理")
+		p.ok(object{"op": "sshEnable", "decision": "disable"})
+		p.ok(object{"op": "sshEnable", "decision": "confirm"})
+		if err := <-done; !errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			t.Fatal("disable did not cancel the transfer promptly", err)
+		}
+		if len(h.sshAttempts) != 0 || len(h.sshInstalls) != 0 || h.sshAvailable(h.manager.Connection(id)) {
+			t.Fatal("late install survived disable")
+		}
+	}
 	p.ok(object{"op": "sshEnable", "decision": "disable"})
 	if !session.Closed() || len(h.sshLogins) != 0 {
 		t.Fatal("disable retained authentication")

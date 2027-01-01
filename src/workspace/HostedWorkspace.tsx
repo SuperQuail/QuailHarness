@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { modelEffort } from '../lib/reasoning'
 import { ApprovalCard, ChildQuestion, mergeActivity, PageMenu } from './RunActivity'
 import { AgentPage, AgentSwitcher } from './AgentPage'
 import { Button, IconButton, cn } from '@quail/ui'
 import { permissionCeiling, refreshHostSettings, saveHostSettings, useHostSettings } from '../lib/hostSettings'
-import type { Workspace } from './Workspace'
+import type { PublicConfig } from '../lib/preferences'
+import type { OpenSettings } from '../lib/windows'
 import { Rail } from './Rail'
 import { Conversation } from './Conversation'
 import { Composer } from './Composer'
@@ -13,7 +14,6 @@ import { useVoiceInput } from './VoiceInput'
 import { Inspector, TaskList } from './Inspector'
 import { usePanel } from './usePanel'
 import { WorkspacePanels } from './WorkspacePanels'
-import { botName, globalId, newSession } from './sessions'
 import { address, agentActive, call, HostError, isAgentTask, key, reportHostError, targetKey, type HostSession, type Target } from './host'
 import { canDelete, deleteSelected, DeleteDialog, DeleteFeedback, HostRail, preview, type DeleteIssue, type DeleteResult } from './HostRail'
 import { routeWarning, sshLabel } from './ssh'
@@ -26,7 +26,15 @@ import { useBot } from './useBot'
 import { useWorkbench } from './workbench'
 import { startupMark, tracingStartup } from '../lib/startup'
 import { useOutbox } from './useOutbox'
-import type { ImageAttachment, Session, WorkspaceSession } from './types'
+import { botName, globalId, type ImageAttachment, type Session } from './types'
+
+type Props = {
+  visible: boolean
+  closed: boolean
+  config: PublicConfig
+  openSettings: OpenSettings
+  rail: ReturnType<typeof usePanel>
+}
 
 type RailActions = { create: () => void; search: () => void }
 type Option = Pick<HostSession, 'modelID' | 'permission' | 'mode' | 'reasoningEffort'>
@@ -52,10 +60,9 @@ function recalled(): Target | undefined {
   }
   return undefined
 }
-export function HostedWorkspace({ visible, closed, config, openSettings, rail }: ComponentProps<typeof Workspace>) {
+export function HostedWorkspace({ visible, closed, config, openSettings, rail }: Props) {
   const host = useHostSettings()
   const [target, setTarget] = useState<Target | undefined>(recalled)
-  const [base] = useState(() => newSession('', config))
   const [deletions, setDeletions] = useState<Awaited<ReturnType<typeof preview>>[]>([])
   const [deleteIssue, setDeleteIssue] = useState<DeleteIssue>()
   const directDeletes = useRef(new Set<string>())
@@ -141,7 +148,7 @@ export function HostedWorkspace({ visible, closed, config, openSettings, rail }:
       turnRows.set(turnID, index + 1)
       return JSON.stringify([turnID, index])
     }
-    const rows: WorkspaceSession['messages'] = lines.map(line => ({
+    const rows: Session['messages'] = lines.map(line => ({
       role: line.role === 'user' ? 'user' : 'bot', time: '', key: line.lineID ?? lineKey(line.turnID),
       parts: [
         { t: 'p', text: line.text, fileReferences: line.role === 'user' ? line.fileReferences : undefined },
@@ -157,8 +164,8 @@ export function HostedWorkspace({ visible, closed, config, openSettings, rail }:
     mergeActivity(rows, lines, run, running, git, target)
     return rows
   }, [lines, imageTarget, items, spaces, run, running, git, target])
-  const session: WorkspaceSession = {
-    ...base, project: target?.workspaceID ?? '', id, draft: box.draft, attachments: box.attachments, fileReferences: box.fileReferences,
+  const session: Session = {
+    id, draft: box.draft, attachments: box.attachments, fileReferences: box.fileReferences,
     // Only the verified root supplies live usage. Its model ID is a pinned
     // route, while the catalog uses a local ID. Never mix their windows.
     contextUsage: running ? run?.contextUsage : undefined,
@@ -169,7 +176,7 @@ export function HostedWorkspace({ visible, closed, config, openSettings, rail }:
     reasoningEffort: target ? current?.reasoningEffort ?? '' : config.reasoningEffort,
     mode: current?.mode, permission: current?.permission,
     followRequest: lastSend?.id === id ? lastSend.key : undefined,
-    compression: box.busy === 'compact' ? 'running' : undefined,
+    compacting: box.busy === 'compact',
     pending: busy || blocked || (!!target && (!run || !current || !!run.error ||
       (running ? !run.version : botOwned))),
     messages,
@@ -438,7 +445,7 @@ export function HostedWorkspace({ visible, closed, config, openSettings, rail }:
     if (!aside) detail.collapse()
   }, [detail.collapse])
   return (
-    <SSHAuthentication enabled={visible && !!state?.sshEnabled}>
+    <SSHAuthentication enabled={visible && !!state?.sshEnabled} bundled={!!state?.sshBundled}>
     <WorkspacePanels visible={visible} railOpen={rail.open} detailOpen={detail.open}>
       {rail.open && <div aria-hidden onClick={rail.collapse} className="absolute inset-0 z-[19] hidden max-[860px]:block" />}
       <Rail visible={rail.open} settings={() => { rail.collapse(); openSettings() }}>
@@ -498,7 +505,7 @@ export function HostedWorkspace({ visible, closed, config, openSettings, rail }:
             <Button variant="outline" size="sm" onClick={() => void sync(target)}>重试</Button>
           </div>
         ) : <div className="contents" hidden={showAgents}><Conversation
-          hosted openAgent={showAgent} loading={target ? !run || !!run.error || (running && !session.messages.length) : !snapshot} session={session} fontSize={config.fontSize}
+          openAgent={showAgent} loading={target ? !run || !!run.error || (running && !session.messages.length) : !snapshot} session={session} fontSize={config.fontSize}
           earlier={target && run?.previous ? { next: run.previous, loading: run.paging, error: run.pageError, load: older }
             : !target && snapshot?.next ? { next: snapshot.next, loading: botPaging, error: botPageError, load: store.olderBot } : undefined}
           busyLabel={busyLabel()}

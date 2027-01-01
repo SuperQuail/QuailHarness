@@ -5,11 +5,10 @@
 // This module is the only place the settings UI talks to it: it loads once,
 // never writes on load, serialises saves so rapid edits cannot overwrite each
 // other, and reports a version conflict instead of silently discarding either
-// side. Without a host (the standalone prototype pages) every hook here is
-// inert and the pages keep their own local storage.
+// side.
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import type { Density, ThemeMode } from '@quail/ui'
-import { call } from '../workspace/host'
+import { call, hosted } from '../workspace/host'
 import { modelEffort, reasoningLevels } from './reasoning'
 import { approvalModelIssue, capabilityOverrides, modelOptions, protocols, kinds, type Catalog, type Model, type ModelKind, type Provider, type Protocol, type ProviderPreset } from './models'
 import {
@@ -64,29 +63,19 @@ export interface HostSnapshot {
   document: HostDocument
   configured: string[]
   signedIn: string[]
-  temporarySecrets: boolean
   presets: ProviderPreset[]
   speechAdapters: SpeechAdapter[]
   maxPermission: Permission
   demo: boolean
   model: string
-  projects: { id: string; name: string }[]
 }
 /** The prop contract `Providers` uses to save real credentials. */
 export interface HostedProviderConfig {
   configured: string[]
-  signedIn?: string[]
-  demo?: boolean
-  temporarySecrets?: boolean
+  signedIn: string[]
+  demo: boolean
   save: (catalog: Catalog, secrets?: Record<string, string>) => Promise<void>
 }
-
-// A real host serves the bundle over loopback under the workbench route, and
-// both the main window and the independent settings window open it there. The
-// prototype pages are read from disk with no settings endpoint behind them, so
-// they stay on their own local storage.
-const workbench = /^#workbench(?:\/|$)/.test(location.hash)
-export const hostedSettings = /^https?:$/.test(location.protocol) && workbench
 
 const conflictNotice = '设置已在其他窗口修改，请重新载入。'
 const detail = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -117,13 +106,11 @@ interface HostState {
   version: number
   configured: string[]
   signedIn: string[]
-  temporarySecrets: boolean
   presets: ProviderPreset[]
   speechAdapters: SpeechAdapter[]
   maxPermission: Permission
   demo: boolean
   model: string
-  projects: { id: string; name: string }[]
   dirty: boolean
   saving: boolean
   conflict: boolean
@@ -136,13 +123,11 @@ const initial: HostState = {
   version: 0,
   configured: [],
   signedIn: [],
-  temporarySecrets: false,
   presets: [],
   speechAdapters: [],
   maxPermission: '工作区只读',
   demo: false,
   model: '',
-  projects: [],
   dirty: false,
   saving: false,
   conflict: false,
@@ -290,13 +275,11 @@ interface Response {
   configured?: unknown
   signedIn?: unknown
   notice?: unknown
-  temporarySecrets?: unknown
   presets?: unknown
   speechAdapters?: unknown
   maxPermission?: unknown
   demo?: unknown
   model?: unknown
-  projects?: unknown
   error?: unknown
 }
 function parseSnapshot(raw: Response): HostSnapshot {
@@ -321,7 +304,6 @@ function parseSnapshot(raw: Response): HostSnapshot {
     signedIn: Array.isArray(raw.signedIn)
       ? raw.signedIn.filter((id): id is string => typeof id === 'string')
       : [],
-    temporarySecrets: flag(raw.temporarySecrets),
     maxPermission,
     speechAdapters: (Array.isArray(raw.speechAdapters) ? raw.speechAdapters : []).flatMap((item) => {
       const maxSeconds = limit(item?.maxSeconds)
@@ -346,20 +328,11 @@ function parseSnapshot(raw: Response): HostSnapshot {
     }),
     demo: flag(raw.demo),
     model: text(raw.model),
-    projects: (Array.isArray(raw.projects) ? raw.projects : []).flatMap((entry) => {
-      const project = entry as { id?: unknown; name?: unknown } | null
-      return project && typeof project.id === 'string' && typeof project.name === 'string'
-        ? [{ id: project.id, name: project.name }]
-        : []
-    }),
   }
 }
 
-// Only public settings reach the host document. Credentials travel through the
-// separate `secrets` map of a dedicated save, and sample markers are dropped:
-// the host has no such field and would store invented data. Values this window
-// is not allowed to grant are sent back as they were, so an unrelated save on a
-// read-only host never erases a permission or a role limit it cannot use.
+// Send credentials separately. Preserve existing permissions and role limits
+// when a restricted window saves an unrelated setting.
 function wireDocument(document: HostDocument) {
   const preferences = document.preferences
   const selected = modelOptions(document.catalog).find((m) => m.id === document.catalog.defaultModel)
@@ -436,19 +409,6 @@ function wireDocument(document: HostDocument) {
   }
 }
 type WireDocument = ReturnType<typeof wireDocument>
-/**
- * Identity of a catalog as the host stores it: sample markers are dropped and
- * the default model counts, so an equal catalog is not written twice.
- */
-export function catalogKey(catalog: Catalog): string {
-  const providers = catalog.providers.map((provider) => ({
-    ...provider,
-    example: undefined,
-    models: provider.models.map((model) => ({ ...model, example: undefined })),
-  }))
-  return JSON.stringify({ providers, defaultModel: catalog.defaultModel, toolModel: catalog.toolModel ?? '',
-    approvalModel: catalog.approvalModel ?? '', embeddingModel: catalog.embeddingModel ?? '' })
-}
 
 function apply(next: HostSnapshot, force: boolean) {
   const shared = {
@@ -457,13 +417,11 @@ function apply(next: HostSnapshot, force: boolean) {
     shellStatus: next.shellStatus,
     configured: next.configured,
     signedIn: next.signedIn,
-    temporarySecrets: next.temporarySecrets,
     presets: next.presets,
     speechAdapters: next.speechAdapters,
     maxPermission: next.maxPermission,
     demo: next.demo,
     model: next.model,
-    projects: next.projects,
   }
   if (force || (!state.dirty && !state.saving)) {
     set({ ...shared, document: next.document, dirty: false, conflict: false, error: '' })
@@ -497,7 +455,7 @@ async function fetchSnapshot(force: boolean): Promise<void> {
   }
 }
 function ensureLoaded(): Promise<void> {
-  if (!hostedSettings) return Promise.resolve()
+  if (!hosted) return Promise.resolve()
   if (!loading) loading = fetchSnapshot(false).finally(() => (loading = null))
   return loading
 }
@@ -505,7 +463,7 @@ function ensureLoaded(): Promise<void> {
 // refresh. Always read once more after that request, without discarding edits.
 let scheduledRefresh: Promise<void> | undefined
 export function refreshHostSettings(): Promise<void> {
-  if (!hostedSettings) return Promise.resolve()
+  if (!hosted) return Promise.resolve()
   if (!scheduledRefresh) {
     scheduledRefresh = Promise.all([loading, chain]).then(() => {
       scheduledRefresh = undefined
@@ -517,7 +475,7 @@ export function refreshHostSettings(): Promise<void> {
 
 /** Re-read the host document, discarding local edits and any conflict. */
 export async function reloadHostSettings(): Promise<void> {
-  if (!hostedSettings) return
+  if (!hosted) return
   if (timer) clearTimeout(timer)
   timer = null
   if (loading) await loading.catch(() => {})
@@ -552,7 +510,7 @@ interface Request {
 }
 
 function request(edit?: Request): Promise<void> {
-  if (!hostedSettings) return Promise.resolve()
+  if (!hosted) return Promise.resolve()
   if (timer) clearTimeout(timer)
   timer = null
   let entry: Entry = { kind: 'pending' }
@@ -575,7 +533,7 @@ function request(edit?: Request): Promise<void> {
 }
 
 async function commit(entry: Entry): Promise<void> {
-  if (!hostedSettings || !state.document) return
+  if (!hosted || !state.document) return
   const captured = state.document
   const wasDirty = state.dirty
   const fields: Record<string, unknown> = { version: state.version }
@@ -624,13 +582,11 @@ async function commit(entry: Entry): Promise<void> {
     shellStatus: next.shellStatus,
     configured: next.configured,
     signedIn: next.signedIn,
-    temporarySecrets: next.temporarySecrets,
     presets: next.presets,
     speechAdapters: next.speechAdapters,
     maxPermission: next.maxPermission,
     demo: next.demo,
     model: next.model,
-    projects: next.projects,
     conflict: false,
     error: '',
   }
@@ -665,7 +621,7 @@ function conflicted(error: unknown) {
 // Other windows only broadcast a version; every receiver pulls the document it
 // needs, so a single save cannot diverge between windows.
 const bus =
-  hostedSettings && typeof BroadcastChannel === 'function' ? new BroadcastChannel('quail.settings') : null
+  hosted && typeof BroadcastChannel === 'function' ? new BroadcastChannel('quail.settings') : null
 function notice(version: number) {
   try {
     bus?.postMessage({ version })
@@ -677,7 +633,7 @@ if (bus) bus.onmessage = (event: MessageEvent<{ version?: unknown }>) => {
   const version = event.data?.version
   if (typeof version !== 'number' || version > state.version || !state.ready) void refreshHostSettings()
 }
-if (hostedSettings) {
+if (hosted) {
   const onFocus = () => { if (!loading) void refreshHostSettings() }
   window.addEventListener('focus', onFocus)
   window.addEventListener('qh:section', refreshHostSettings)
@@ -696,7 +652,7 @@ export function registerProviderFlush(flush: () => Promise<void>) {
 export async function flushProviderDraft() {
   await providerFlush?.()
 }
-if (hostedSettings) {
+if (hosted) {
   window.addEventListener('qh:settings-hide', () => {
     void flushHostSettings().catch((error) => set({ error: detail(error) }))
   })
@@ -722,7 +678,7 @@ export function currentHostDocument(): HostDocument | null {
 
 /** Edit the working document; the host save is debounced and serialised. */
 export function editHostSettings(mutate: (document: HostDocument) => HostDocument): void {
-  if (!hostedSettings || !state.document) return
+  if (!hosted || !state.document) return
   const next = mutate(state.document)
   if (next === state.document) return
   set({ document: next, dirty: true, error: '' })
@@ -737,7 +693,7 @@ export async function saveHostSettings(
   mutate?: (document: HostDocument) => HostDocument,
   secrets?: Record<string, string>,
 ): Promise<void> {
-  if (!hostedSettings) throw Error('当前没有可用的宿主')
+  if (!hosted) throw Error('当前没有可用的宿主')
   if (!state.document) throw Error('设置尚未载入')
   await request({ mutate, secrets })
 }
@@ -749,7 +705,7 @@ export async function saveHostSettings(
  */
 export async function flushHostSettings(): Promise<void> {
   await flushProviderDraft()
-  if (!hostedSettings) return
+  if (!hosted) return
   for (let round = 0; round < 2; round++) {
     if (timer) clearTimeout(timer)
     timer = null
@@ -786,7 +742,7 @@ export async function signInHostProvider(
   providerID: string,
   signal: AbortSignal,
 ): Promise<ProviderSignResult> {
-  if (!hostedSettings) throw Error('当前没有可用的宿主')
+  if (!hosted) throw Error('当前没有可用的宿主')
   await flushHostSettings()
   if (signal.aborted) return { notice: '', aborted: true }
   const response = await call<Response>('settingsSignIn', { preset, providerID, version: state.version }, signal)
@@ -799,7 +755,7 @@ export async function signInHostProvider(
 
 /** Sign out a browser-auth provider; keeps its models and disables it. */
 export async function signOutHostProvider(preset: string, providerID: string): Promise<ProviderSignResult> {
-  if (!hostedSettings) throw Error('当前没有可用的宿主')
+  if (!hosted) throw Error('当前没有可用的宿主')
   await flushHostSettings()
   const response = await call<Response>('settingsSignOut', { preset, providerID, version: state.version })
   if (response?.error) throw Error(String(response.error))
@@ -811,7 +767,6 @@ export async function signOutHostProvider(preset: string, providerID: string): P
 export interface HostSettings {
   shellStatus?: ShellStatus
   version: number
-  hosted: boolean
   ready: boolean
   saving: boolean
   dirty: boolean
@@ -820,7 +775,6 @@ export interface HostSettings {
   document: HostDocument | null
   configured: string[]
   signedIn: string[]
-  temporarySecrets: boolean
   presets: ProviderPreset[]
   speechAdapters: SpeechAdapter[]
   maxPermission: Permission
@@ -828,14 +782,12 @@ export interface HostSettings {
   permission: Permission
   demo: boolean
   model: string
-  projects: { id: string; name: string }[]
 }
 
 /** The host document a settings page edits, or an inert placeholder. */
 export function useHostDocument(): HostSettings {
   const current = useHostState()
   return {
-    hosted: hostedSettings,
     shellStatus: current.shellStatus,
     version: current.version,
     ready: current.ready,
@@ -846,14 +798,12 @@ export function useHostDocument(): HostSettings {
     document: current.document,
     configured: current.configured,
     signedIn: current.signedIn,
-    temporarySecrets: current.temporarySecrets,
     presets: current.presets,
     speechAdapters: current.speechAdapters,
     maxPermission: current.maxPermission,
     permission: clampPermission(current.document?.preferences.permission ?? '工作区只读', current.maxPermission),
     demo: current.demo,
     model: current.model,
-    projects: current.projects,
   }
 }
 
@@ -861,7 +811,7 @@ export function useHostDocument(): HostSettings {
 export function useHostSettings() {
   const current = useHostState()
   const config = usePublicConfig(current.document, current.maxPermission)
-  if (!hostedSettings) return { config: null, ready: true, error: '', maxPermission: current.maxPermission, approvalIssue: '', version: 0, model: '' }
+  if (!hosted) return { config: null, ready: true, error: '', maxPermission: current.maxPermission, approvalIssue: '', version: 0, model: '' }
   return {
     config,
     version: current.version,
@@ -893,9 +843,7 @@ function usePublicConfig(document: HostDocument | null, max: Permission): Public
   )
 }
 
-/** Appearance from the host document, or the prototype defaults. */
 export function useHostAppearance(): {
-  hosted: boolean
   value: HostAppearance | null
   change: (next: Partial<HostAppearance>) => void
 } {
@@ -908,5 +856,5 @@ export function useHostAppearance(): {
       })),
     [],
   )
-  return { hosted: hostedSettings, value: current.document?.appearance ?? null, change }
+  return { value: current.document?.appearance ?? null, change }
 }

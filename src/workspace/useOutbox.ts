@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { HostError, key, reportHostError, type Activity, type Line, type Run } from './host'
 import { active } from './useRun'
-import { globalId } from './sessions'
 import { editReferences, type FileReference } from './fileReferences'
 import { activityBoundary } from './timeline'
-import type { Session } from './types'
+import { globalId, type Session } from './types'
 import type { Workbench } from './workbench'
 
 type Draft = Pick<Session, 'draft' | 'attachments' | 'fileReferences'>

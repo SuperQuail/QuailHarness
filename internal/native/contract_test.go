@@ -4,7 +4,7 @@ import "testing"
 
 func TestEntry(t *testing.T) {
 	const launch = "http://127.0.0.1:43123/#workbench/test-token"
-	for _, section := range []string{"", "general", "context", "model", "voice", "agent", "environment", "platform"} {
+	for _, section := range []string{"", "general", "context", "model", "voice", "agent", "environment"} {
 		main, panel, err := Entry(launch, section)
 		if section == "" {
 			section = "general"
@@ -12,6 +12,9 @@ func TestEntry(t *testing.T) {
 		if err != nil || main != launch+"/native" || panel != launch+"/native-settings/"+section {
 			t.Errorf("unexpected window routes for %q", section)
 		}
+	}
+	if _, _, err := Entry(launch, "platform"); err != ErrInvalid {
+		t.Error("accepted a disabled settings section")
 	}
 	for _, bad := range []string{
 		"https://127.0.0.1:80/#workbench/test", "http://example.org:80/#workbench/test",
