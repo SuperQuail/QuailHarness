@@ -1,0 +1,5 @@
+/scripts/build-desktop.sh text eol=lf
+/scripts/build-desktop.bat text eol=crlf
+/.github/workflows/*.yml text eol=lf
+/.quailegg.toml text eol=lf
+/.changes/*.md text eol=lf

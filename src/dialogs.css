@@ -1,0 +1,182 @@
+/* Keep the heading, fields and footer on one alignment grid. */
+.compact-dialog.q-dialog {
+  --inset: clamp(16px, 4vw, 24px);
+  --field-bg: color-mix(in srgb, var(--q-fg) 4.5%, var(--q-bg));
+  width: min(492px, 100vw - 24px);
+  border: 0;
+  border-radius: calc(var(--q-panel-radius) + 3px);
+  box-shadow: 0 10px 36px var(--q-shadow-color), 0 2px 6px var(--q-shadow-color);
+}
+.compact-dialog::backdrop {
+  background: light-dark(rgb(24 28 36 / 18%), rgb(0 0 0 / 44%));
+}
+@media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+  .compact-dialog::backdrop { backdrop-filter: blur(2px); }
+}
+.compact-dialog > header {
+  height: auto;
+  padding: 18px calc(var(--inset) - 6px) 0 var(--inset);
+  border: 0;
+}
+.compact-dialog > header h2 {
+  font-size: 16px;
+  line-height: 24px;
+}
+.compact-dialog > header .q-button {
+  color: var(--q-muted);
+}
+.compact-dialog > .q-body {
+  padding: 16px var(--inset) 4px;
+}
+.compact-dialog > footer {
+  padding: 20px var(--inset) var(--inset);
+}
+.compact-dialog > footer .q-button:not([data-size='sm']) {
+  min-width: 64px;
+  border-radius: calc(var(--q-radius) + 2px);
+}
+/* Both SSH methods fit two input rows, permissions and actions. */
+.ssh-connect-dialog {
+  height: calc(14rem + 4 * var(--q-height));
+}
+.ssh-connect-dialog > .q-body {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ssh-connect-dialog form > fieldset {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.ssh-connect-dialog .q-actions {
+  margin-top: auto;
+}
+/* Keep room for the permission row and its gap even when the body scrolls. */
+.ssh-connect-dialog form:has(#sshUsername):not(:has([role='alert'])) .q-actions {
+  padding-top: 2rem;
+}
+/* Every two-column row of the model form shares one grid, so labels and
+   controls line up down the whole dialog instead of drifting per section. */
+.qm-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+@container (width >= 280px) {
+  .qm-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Identity, capabilities and limits read as three groups of equal weight. */
+.qm-choices {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  min-width: 0;
+}
+.qm-limits {
+  margin-top: 20px;
+}
+.model-dialog .q-field > label {
+  font-size: 12px;
+  color: var(--q-muted);
+}
+.model-dialog .q-field {
+  gap: 6px;
+}
+.model-dialog :is(.q-input, #qm-kind) {
+  background: var(--field-bg);
+  border: 1px solid transparent;
+  border-radius: calc(var(--q-radius) + 2px);
+  height: calc(var(--q-height) + 2px);
+  transition: background-color var(--q-duration), border-color var(--q-duration);
+}
+.model-dialog :is(.q-input, #qm-kind):hover {
+  background: var(--q-hover);
+}
+.model-dialog .q-input[aria-invalid='true'] {
+  border-color: var(--q-danger);
+}
+/* Capability and effort chips sit on the form's own left edge, under the
+   labels above them, instead of in a narrow label column of their own. */
+.model-choice-row {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.model-choice-row > span {
+  color: var(--q-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.model-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.model-tags .q-button {
+  gap: 5px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 7px;
+  font-weight: 500;
+  color: var(--q-muted);
+  background: var(--q-subtle);
+}
+.model-tags .q-button[aria-pressed='true'] {
+  color: var(--q-fg);
+  background: var(--q-selected);
+}
+.model-tags .q-button[aria-pressed='false']:enabled:hover {
+  color: var(--q-fg);
+  background: var(--q-hover);
+}
+.model-tags .q-button[aria-pressed='true']:enabled:hover {
+  background: color-mix(in srgb, var(--q-selected) 94%, var(--q-fg));
+}
+@container (width < 410px) {
+  .model-tags .q-button {
+    padding-inline: 8px;
+  }
+}
+@container (width < 340px) {
+  .model-tags:has([data-effort]) {
+    gap: 4px;
+  }
+  .model-tags [data-effort] {
+    padding-inline: 6px;
+  }
+}
+.effort-options.q-panel {
+  min-width: 0;
+  width: max(112px, var(--q-trigger-width, 0px));
+}
+.effort-options .q-item-check {
+  display: none;
+}
+.effort-options .q-item[aria-checked='true'] {
+  background: var(--q-selected);
+  font-weight: 600;
+}
+#exitDialog {
+  width: min(348px, 100vw - 32px);
+}
+#exitDialog > header {
+  padding-top: var(--inset);
+}
+#exitDialog > header .q-button,
+#exitDialog > .q-body:empty {
+  display: none;
+}
+#exitDialog > .q-body {
+  padding-top: 6px;
+  line-height: 1.6;
+}
+@media (forced-colors: active) {
+  .compact-dialog.q-dialog, .model-dialog .q-input:focus, .model-tags [aria-pressed='true'],
+  .effort-options .q-item[aria-checked='true'] {
+    outline: 2px solid Highlight;
+  }
+}
