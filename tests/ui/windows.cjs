@@ -105,8 +105,10 @@ async function windows(browser) {
     await p.locator('#voice').click()
     await p.locator('#settings-voice').waitFor()
     await click('返回工作台')
-    await p.locator('#model').focus()
-    await p.keyboard.press('ArrowDown')
+    // The workspace restores editor focus on the next animation frame.
+    // Wait for that handoff before moving keyboard focus to the model menu.
+    await p.locator('#composer[aria-busy=false] #entry:focus').waitFor()
+    await p.locator('#composer #model:enabled').press('ArrowDown')
     await p.getByRole('menu').waitFor()
     await p.keyboard.press('Escape')
     await p.waitForFunction(() => document.activeElement.id === 'model')
