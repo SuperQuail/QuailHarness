@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- qegg:release 0.3.0 -->
+## v0.3.0 - 2027-01-02
+
+### Features
+
+- [`64c6d25`](https://github.com/SuperQuail/QuailHarness/commit/64c6d253af70e9732dbb35cd10fc3ba106964991): Windows 安装版会定期检查 GitHub 上的正式版本。点击标题栏的更新按钮可查看下载进度，安装包通过 SHA-256 校验后会在原目录更新并重启。
+
+**Full Changelog**: https://github.com/SuperQuail/QuailHarness/compare/v0.2.0...v0.3.0
+<!-- qegg:release:end -->
+
 <!-- qegg:release 0.2.0 -->
 ## v0.2.0 - 2027-01-02
 
