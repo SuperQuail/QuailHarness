@@ -43,6 +43,37 @@ label in `CHANGELOG.md`. The release tools supply headings, bullets and links.
 | Improvements | `perf`, `refactor`, `style`, `revert` |
 | Engineering & Docs | `build`, `ci`, `docs`, `test`, `chore` and any future unrecognized type |
 
+This example shows the Markdown sent to GitHub. Empty sections are omitted.
+Two spaces keep the migration step inside the breaking change's bullet.
+
+```markdown
+## Breaking Changes
+
+- **cli**: Removed `--dir`.
+
+  Use `--workspace` instead.
+
+## Features
+
+- **desktop**: Added in-app updates on Windows. ([`64c6d25`](https://github.com/example/project/commit/64c6d253af70e9732dbb35cd10fc3ba106964991), [#6](https://github.com/example/project/pull/6) by @octocat)
+
+## Bug Fixes
+
+- Fixed a crash when reopening a session. ([#7](https://github.com/example/project/pull/7))
+
+## Improvements
+
+- **ssh**: Reduced the delay when reconnecting over SSH.
+
+## Engineering & Docs
+
+- Documented how to build the installer offline.
+
+**Full Changelog**: [v0.9.0...v1.0.0](https://github.com/example/project/compare/v0.9.0...v1.0.0)
+```
+
+## Choose a version bump
+
 List affected [package keys](../.quailegg.toml) under `packages`. Use `go@github.com/superquail/quailharness`
 for Go APIs and the CLI, and `npm@quail-harness-desktop` for the Windows app. Choose `patch` for fixes,
 `minor` for compatible features or `major` for breaking changes. The largest bump requested by
