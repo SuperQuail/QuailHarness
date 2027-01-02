@@ -1,5 +1,21 @@
 # Changelog
 
+<!-- qegg:release 0.2.0 -->
+## v0.2.0 - 2027-01-02
+
+### Features
+
+- [`5e2b42a`](https://github.com/SuperQuail/QuailHarness/commit/5e2b42a7ac501b79e10cbb887d2b3f6bebe4f879): Carry user instructions and verified progress across failed turns while keeping stopped tasks separate from active permissions. Automatic reviews use redacted script excerpts and bounded evidence requests to assess local builds and tests.
+- [`0de0414`](https://github.com/SuperQuail/QuailHarness/commit/0de0414fda993564877c66caf59b2d235c6e94d2): Improve system prompt grounding, prefix-cache tool ordering, workspace AGENTS.md instructions, deferred tool discovery, structured JSON parsing resilience, tool error diagnostics, and compaction transcript encoding.
+- [`7c004e9`](https://github.com/SuperQuail/QuailHarness/commit/7c004e950d0960bfbd36e3a843c776fbbd0ac968): Automatically approve verified local queries and output from reviewed jobs in the same task. Reviews now use task instructions, scoped script evidence and previous confirmations to reduce repeated prompts while keeping execution approvals single-use.
+
+### Refactors
+
+- [`650c1c7`](https://github.com/SuperQuail/QuailHarness/commit/650c1c703e3a0f121809184c8511ee9cfff2b98b): Removed built-in Git cloning from the workbench. Open an existing local folder or connect to a project over SSH.
+
+**Full Changelog**: https://github.com/SuperQuail/QuailHarness/compare/v0.1.0...v0.2.0
+<!-- qegg:release:end -->
+
 <!-- qegg:release 0.1.0 -->
 ## v0.1.0 - 2027-01-02
 
