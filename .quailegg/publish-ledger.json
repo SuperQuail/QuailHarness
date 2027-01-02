@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "4ae74e9bb43fec73d1dfbaf6683f1b20": {
+      "key": "4ae74e9bb43fec73d1dfbaf6683f1b20",
+      "identity": {
+        "schema_version": 1,
+        "repo": "github.com/SuperQuail/QuailHarness",
+        "tags": [
+          "v0.2.0"
+        ],
+        "version": "0.2.0",
+        "mode": "pr",
+        "fingerprint": "sha256:08ddd13c62d755e9c3bce66fea368fa1141937cadabf262751ba9f9f37a85931",
+        "source_commit": "7498adec6bef1cd261ce6a13706d56e59c1f5d34"
+      },
+      "run_id": "20270102T104251-4900",
+      "created_at": "2027-01-02T10:42:52.4955263Z",
+      "updated_at": "2027-01-02T10:51:54.215428Z",
+      "round": {
+        "release_enabled": true
+      },
+      "packages": {
+        "go@github.com/superquail/quailharness": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "go@github.com/superquail/quailharness",
+            "version": "0.2.0",
+            "target": "go"
+          },
+          "resolver": "go",
+          "path": ".",
+          "outcome": "skipped",
+          "reason": "publish_false",
+          "run_id": "20270102T104944-3300",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "2027-01-02T10:51:23.2748294Z"
+        },
+        "npm@quail-harness-desktop": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "npm@quail-harness-desktop",
+            "version": "0.2.0",
+            "target": "npm"
+          },
+          "resolver": "npm",
+          "path": ".",
+          "outcome": "skipped",
+          "reason": "publish_false",
+          "run_id": "20270102T104944-3300",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "2027-01-02T10:51:25.8079424Z"
+        },
+        "npm@quail/playground": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "npm@quail/playground",
+            "version": "0.2.0",
+            "target": "npm"
+          },
+          "resolver": "npm",
+          "path": "apps/playground",
+          "outcome": "skipped",
+          "reason": "publish_false",
+          "run_id": "20270102T104944-3300",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "2027-01-02T10:51:27.0386993Z"
+        },
+        "npm@quail/ui": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "npm@quail/ui",
+            "version": "0.2.0",
+            "target": "npm"
+          },
+          "resolver": "npm",
+          "path": "packages/ui",
+          "outcome": "skipped",
+          "reason": "publish_false",
+          "run_id": "20270102T104944-3300",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "2027-01-02T10:51:24.5058821Z"
+        }
+      },
+      "steps": {
+        "assets": {
+          "status": "done",
+          "at": "2027-01-02T10:51:22.014355Z"
+        },
+        "github-release": {
+          "status": "done",
+          "at": "2027-01-02T10:51:51.7319474Z"
+        },
+        "publish": {
+          "status": "done",
+          "at": "2027-01-02T10:51:28.3327954Z"
+        },
+        "push": {
+          "status": "done",
+          "at": "2027-01-02T10:51:32.2883171Z"
+        },
+        "sync": {
+          "status": "done",
+          "at": "2027-01-02T10:51:54.215428Z"
+        },
+        "tag": {
+          "status": "done",
+          "at": "2027-01-02T10:51:29.6700701Z"
+        }
+      }
+    },
+    "db7707b0dffaaccce7cb9e134a0c97f3": {
+      "key": "db7707b0dffaaccce7cb9e134a0c97f3",
+      "identity": {
+        "schema_version": 1,
+        "repo": "github.com/SuperQuail/QuailHarness",
+        "tags": [
+          "v0.2.0"
+        ],
+        "version": "0.2.0",
+        "mode": "pr",
+        "fingerprint": "sha256:1e5885eee5559cea7c53de376df7d4309d833f43a18418a02c5b3a70b17ebe1a",
+        "source_commit": "828198594a380a2d177291e2c44c308d620f2ff2"
+      },
+      "run_id": "20270102T102925-300",
+      "created_at": "2027-01-02T10:29:25.964648Z",
+      "updated_at": "2027-01-02T10:36:47.8444985Z",
+      "round": {
+        "release_enabled": true
+      },
+      "packages": {
+        "go@github.com/superquail/quailharness": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "go@github.com/superquail/quailharness",
+            "version": "0.2.0",
+            "target": "go"
+          },
+          "resolver": "go",
+          "path": ".",
+          "outcome": "not-started",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "0001-01-01T00:00:00Z"
+        },
+        "npm@quail-harness-desktop": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "npm@quail-harness-desktop",
+            "version": "0.2.0",
+            "target": "npm"
+          },
+          "resolver": "npm",
+          "path": ".",
+          "outcome": "not-started",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "0001-01-01T00:00:00Z"
+        },
+        "npm@quail/playground": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "npm@quail/playground",
+            "version": "0.2.0",
+            "target": "npm"
+          },
+          "resolver": "npm",
+          "path": "apps/playground",
+          "outcome": "not-started",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "0001-01-01T00:00:00Z"
+        },
+        "npm@quail/ui": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "npm@quail/ui",
+            "version": "0.2.0",
+            "target": "npm"
+          },
+          "resolver": "npm",
+          "path": "packages/ui",
+          "outcome": "not-started",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "0001-01-01T00:00:00Z"
+        }
+      }
+    }
+  }
+}
