@@ -21,6 +21,7 @@ type commandBinding struct {
 	JobGeneration                     string
 	EnvironmentRevision               string
 	ProgramRevision                   string
+	Query                             local.QueryBinding `json:",omitzero"`
 }
 
 func commandTool(call core.ToolCall) bool {
@@ -116,6 +117,7 @@ func (e *Engine) checkCommandBinding(r Reader, t taskRow, c callRow) error {
 	// The program is resolved and rechecked by the runner outside this
 	// transaction, using the final environment passed to the process.
 	b.ProgramRevision = c.CommandBinding.ProgramRevision
+	b.Query = c.CommandBinding.Query
 	if b != c.CommandBinding || !e.commandsAvailable(b.Mode) || t.ID != c.TaskID || t.RunID != c.RunID || t.Workspace != c.Workspace || c.Root != t.root(e.cfg.Root) || b.PolicyID != c.PolicyID || b.PolicyRevision != c.PolicyRevision || !c.Effect || !hasRef(t.Tools, c.Call.Tool) || e.needsLoad(c.Call.Tool) && !hasRef(t.Loaded, c.Call.Tool) {
 		return core.ErrDenied
 	}
@@ -164,6 +166,9 @@ func (e *Engine) runCommand(ctx context.Context, c callRow, tc core.ToolContext,
 		return nil, core.ErrDenied
 	}
 	runner := e.cfg.Runner
+	if c.CommandBinding.Query.Revision != "" {
+		ctx = local.WithQuery(ctx, c.CommandBinding.Query)
+	}
 	if c.CommandBinding.EnvironmentRevision != "" {
 		ctx = local.WithCommandRevision(ctx, c.CommandBinding.EnvironmentRevision)
 	}

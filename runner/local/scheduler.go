@@ -29,6 +29,7 @@ func (p Parallelism) limits() Parallelism {
 // Execution describes one authorized tool dispatch. It is never decoded from
 // model input. Jobs retain their own execution context after promotion.
 type Execution struct {
+	ReviewedFiles       map[string]string // workspace-relative paths and exact read revisions
 	GroupID             string
 	Service             bool
 	OnQueued, OnStarted func()

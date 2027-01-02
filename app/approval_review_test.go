@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	reviewpkg "github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/app/toolset"
 	"github.com/superquail/quailharness/core"
 )
@@ -163,7 +164,7 @@ func TestApprovalReviewAllowsOnceAndAudits(t *testing.T) {
 	if review.Decision != "allow" || review.Risk != "low" || review.Reason != "routine local write" {
 		t.Fatalf("review = %+v", review)
 	}
-	if review.ModelID != "approval-model" || review.PolicyVersion != approvalReviewPolicyVersion || review.PolicyRevision != 1 {
+	if review.ModelID != "approval-model" || review.PolicyVersion != reviewpkg.PolicyVersion || review.PolicyRevision != 1 {
 		t.Fatalf("review binding = %+v", review)
 	}
 	if review.PolicyID == "" || review.CallID == "" || review.RunID != runID || review.TaskID != taskID {
@@ -213,7 +214,7 @@ func fastApprovalReview(t *testing.T) {
 	oldSleep := approvalReviewSleep
 	approvalReviewBackoff = []time.Duration{0, 0}
 	approvalReviewDeadline = 20 * time.Second
-	approvalReviewSleep = waitApprovalReview
+	approvalReviewSleep = reviewpkg.Wait
 	approvalReviewAfterDecision, approvalReviewAfterRecord = nil, nil
 	t.Cleanup(func() {
 		approvalReviewBackoff, approvalReviewDeadline = oldBackoff, oldDeadline
@@ -635,13 +636,13 @@ func TestApprovalReviewEvidenceBoundary(t *testing.T) {
 	if len(req.Tools) != 0 {
 		t.Fatalf("reviewer was offered tools: %+v", req.Tools)
 	}
-	if len(req.Instructions) != 1 || req.Instructions[0].ID != "app.approval-review" || req.Instructions[0].Version != approvalReviewPolicyVersion || req.Instructions[0].Content != approvalReviewPolicy {
+	if len(req.Instructions) != 1 || req.Instructions[0].ID != "app.approval-review" || req.Instructions[0].Version != reviewpkg.PolicyVersion || req.Instructions[0].Content != reviewpkg.Policy {
 		t.Fatalf("reviewer instructions = %+v", req.Instructions)
 	}
-	if req.Instructions[0].Version != "approval-review/v3" {
+	if req.Instructions[0].Version != "approval-review/v5" {
 		t.Fatalf("policy version = %q", req.Instructions[0].Version)
 	}
-	for _, text := range []string{"approval-review/v3", "exec_command", "current OS user's permissions", "outside the workspace", "subprocesses", "side effects"} {
+	for _, text := range []string{"approval-review/v5", "exec_command", "current OS user's permissions", "outside the workspace", "subprocesses", "side effects"} {
 		if !strings.Contains(req.Instructions[0].Content, text) {
 			t.Fatalf("review policy missing %q", text)
 		}
@@ -650,7 +651,7 @@ func TestApprovalReviewEvidenceBoundary(t *testing.T) {
 		t.Fatalf("reviewer messages = %+v", req.Messages)
 	}
 	evidence := []byte(req.Messages[0].Text)
-	if len(evidence) > approvalReviewEvidenceBytes {
+	if len(evidence) > reviewpkg.EvidenceBytes {
 		t.Fatalf("evidence is %d bytes", len(evidence))
 	}
 	for _, forbidden := range []string{"MAIN_SYSTEM_SENTINEL", "ASSISTANT_TEXT_SENTINEL", "TOOL_OUTPUT_SENTINEL", "SECRET_PAST_ARGS_SENTINEL", "SUBTASK_REPORTS_SENTINEL", "AGENT_INBOX_SENTINEL", "IMG_SENTINEL", "IMAGE_CAPTION_SENTINEL"} {
@@ -663,7 +664,7 @@ func TestApprovalReviewEvidenceBoundary(t *testing.T) {
 			t.Fatalf("evidence lacks %q: %s", wanted, evidence)
 		}
 	}
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err = json.Unmarshal(evidence, &ev); err != nil {
 		t.Fatal(err)
 	}
@@ -687,7 +688,7 @@ func TestApprovalReviewEvidenceBoundary(t *testing.T) {
 	if rv.EvidenceDigest != snapA.EvidenceDigest || rv.PromptDigest != snapA.PromptDigest || rv.ArgsDigest != snapA.ArgsDigest {
 		t.Fatalf("audit digests differ from the snapshot: %+v", rv)
 	}
-	if rv.EvidenceDigest != digest(evidence) || rv.PromptDigest != digest(raw([]any{approvalReviewPolicy, string(evidence)})) {
+	if rv.EvidenceDigest != digest(evidence) || rv.PromptDigest != digest(raw([]any{reviewpkg.Policy, string(evidence)})) {
 		t.Fatalf("audit digests do not match the reviewer prompt")
 	}
 }
@@ -704,7 +705,7 @@ func TestApprovalReviewEvidenceWithoutFrame(t *testing.T) {
 		t.Fatalf("frameless call = %+v, %v", result, err)
 	}
 	req := model.request(0)
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err = json.Unmarshal([]byte(req.Messages[0].Text), &ev); err != nil {
 		t.Fatal(err)
 	}
@@ -769,14 +770,14 @@ func TestApprovalReviewTruncatesOptionalEvidence(t *testing.T) {
 		t.Fatalf("truncated evidence call = %+v, %v", result, err)
 	}
 	req := model.request(0)
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err = json.Unmarshal([]byte(req.Messages[0].Text), &ev); err != nil {
 		t.Fatal(err)
 	}
-	if !ev.Tool.DescriptionTruncated || len(ev.Tool.Description) > approvalReviewDescription || !strings.HasSuffix(ev.Tool.Description, approvalTruncatedMarker) {
+	if !ev.Tool.DescriptionTruncated || len(ev.Tool.Description) > reviewpkg.Description || !strings.HasSuffix(ev.Tool.Description, reviewpkg.TruncatedMarker) {
 		t.Fatalf("description was not clipped: %d, %v", len(ev.Tool.Description), ev.Tool.DescriptionTruncated)
 	}
-	if !ev.Tool.SchemaTruncated || len(ev.Tool.Schema) > approvalReviewSchema {
+	if !ev.Tool.SchemaTruncated || len(ev.Tool.Schema) > reviewpkg.Schema {
 		t.Fatalf("schema was not clipped: %d, %v", len(ev.Tool.Schema), ev.Tool.SchemaTruncated)
 	}
 	if !slices.Contains(ev.Truncated, "tool.description") || !slices.Contains(ev.Truncated, "tool.schema") {
@@ -1480,12 +1481,12 @@ func TestApprovalReviewForkInheritsConsumedUserConstraint(t *testing.T) {
 	}
 	checkForkEvidence := func(index int, want ...string) {
 		t.Helper()
-		var ev approvalEvidence
+		var ev reviewpkg.Evidence
 		if err := json.Unmarshal([]byte(approval.request(index).Messages[0].Text), &ev); err != nil {
 			t.Fatal(err)
 		}
 		for _, text := range want {
-			if !slices.ContainsFunc(ev.Users.Items, func(item approvalEvidenceUser) bool { return item.Text == text }) {
+			if !slices.ContainsFunc(ev.Users.Items, func(item reviewpkg.EvidenceUser) bool { return item.Text == text }) {
 				t.Fatalf("fork review %d missing %q: %+v", index, text, ev.Users)
 			}
 		}
@@ -1562,7 +1563,7 @@ func TestApprovalReviewUserInputOrderingAcrossRuns(t *testing.T) {
 	if approval.count() != 2 {
 		t.Fatalf("reviewer calls = %d", approval.count())
 	}
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err = json.Unmarshal([]byte(approval.request(1).Messages[0].Text), &ev); err != nil {
 		t.Fatal(err)
 	}
@@ -1570,7 +1571,7 @@ func TestApprovalReviewUserInputOrderingAcrossRuns(t *testing.T) {
 	for _, item := range ev.Users.Items {
 		got = append(got, item.Text)
 	}
-	want := []string{"U3", "U4", "U5", "U6"}
+	want := []string{"R1_INPUT", "OLD_CONSTRAINT", "U1", "U2", "U3", "U4", "U5", "U6"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("latest user inputs = %v, want %v (old append must not displace newer inputs)", got, want)
 	}
@@ -1759,16 +1760,16 @@ func TestApprovalReviewKeepsConsumedUserConstraint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var lateEv approvalEvidence
+	var lateEv reviewpkg.Evidence
 	if err = json.Unmarshal(lateSnap.Evidence, &lateEv); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(lateEv.Users.Items, func(item approvalEvidenceUser) bool { return item.Text == "MIDRUN_USER_CONSTRAINT" }) {
+	if !slices.ContainsFunc(lateEv.Users.Items, func(item reviewpkg.EvidenceUser) bool { return item.Text == "MIDRUN_USER_CONSTRAINT" }) {
 		t.Fatalf("post-run evidence lost the mid-run constraint: %+v", lateEv.Users)
 	}
 	// The only review is taken after the Inbox was cleared. The mid-run
 	// constraint must still be in the evidence, together with run.Input.
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err = json.Unmarshal([]byte(approval.request(0).Messages[0].Text), &ev); err != nil {
 		t.Fatal(err)
 	}
@@ -1833,7 +1834,7 @@ func TestApprovalReviewExcludesStoppedTurn(t *testing.T) {
 	if reviewer.count() != 1 {
 		t.Fatal("missing independent review")
 	}
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	body := reviewer.request(0).Messages[0].Text
 	if err := json.Unmarshal([]byte(body), &ev); err != nil || len(ev.Users.Items) != 1 ||
 		ev.Users.Items[0].Text != "FRESH_REQUEST" || strings.Contains(body, "PRIVATE_ATTACHMENT") {
@@ -1867,7 +1868,7 @@ func TestApprovalReviewIncludesEarlierSessionUserInputs(t *testing.T) {
 	if approval.count() != 2 {
 		t.Fatalf("reviews = %d", approval.count())
 	}
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err := json.Unmarshal([]byte(approval.request(1).Messages[0].Text), &ev); err != nil {
 		t.Fatal(err)
 	}
@@ -1979,7 +1980,7 @@ func TestApprovalReviewHostSpawnAllowsWithFullEvidence(t *testing.T) {
 	if approval.count() != 1 {
 		t.Fatalf("host spawn reviewer calls = %d", approval.count())
 	}
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err = json.Unmarshal([]byte(approval.request(0).Messages[0].Text), &ev); err != nil {
 		t.Fatal(err)
 	}
@@ -2210,11 +2211,11 @@ func TestApprovalReviewEvidenceLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err = json.Unmarshal(snap.Evidence, &ev); err != nil {
 		t.Fatal(err)
 	}
-	if len(ev.History.Items) != approvalReviewHistoryLimit || ev.History.Total != 12 || ev.History.Omitted != 4 {
+	if len(ev.History.Items) != reviewpkg.HistoryLimit || ev.History.Total != 12 || ev.History.Omitted != 4 {
 		t.Fatalf("history limits = %d total=%d omitted=%d", len(ev.History.Items), ev.History.Total, ev.History.Omitted)
 	}
 	for i, item := range ev.History.Items {
@@ -2223,15 +2224,15 @@ func TestApprovalReviewEvidenceLimits(t *testing.T) {
 			t.Fatalf("history item %d = %+v", i, item)
 		}
 	}
-	if len(ev.Users.Items) != approvalReviewUserLimit || ev.Users.Omitted != 3 {
+	if len(ev.Users.Items) != 7 || ev.Users.Omitted != 0 || ev.Users.Items[0].Text != "run-input" {
 		t.Fatalf("user limits = %d omitted=%d", len(ev.Users.Items), ev.Users.Omitted)
 	}
-	for i, item := range ev.Users.Items {
-		if item.Text != fmt.Sprintf("inbox-%d", i+2) {
+	for i, item := range ev.Users.Items[1:] {
+		if item.Text != fmt.Sprintf("inbox-%d", i) {
 			t.Fatalf("user item %d = %+v", i, item)
 		}
 	}
-	if !slices.Contains(ev.Truncated, "history") || !slices.Contains(ev.Truncated, "users") {
+	if !slices.Contains(ev.Truncated, "history") || slices.Contains(ev.Truncated, "users") {
 		t.Fatalf("limit truncation markers = %v", ev.Truncated)
 	}
 }

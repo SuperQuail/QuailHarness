@@ -72,6 +72,7 @@ func (r *Runner) launch(ctx context.Context, tc core.ToolContext) (json.RawMessa
 	}
 	search := r.search()
 	explicit := in.explicitPath()
+	literal := in
 	in.Argv, err = in.argumentsFor(search, dir)
 	if err != nil {
 		return nil, err
@@ -92,6 +93,14 @@ func (r *Runner) launch(ctx context.Context, tc core.ToolContext) (json.RawMessa
 		if want != programRevision(checked, env) {
 			return nil, core.ErrDenied
 		}
+	}
+	query, hasQuery := ctx.Value(queryKey{}).(QueryBinding)
+	if hasQuery {
+		argv, filtered, rev := r.queryCommand(literal, query.Kind, search)
+		if rev == "" || rev != query.Revision || tc.Mode != core.AutoApprove {
+			return nil, core.ErrDenied
+		}
+		in.Argv, env, path = argv, filtered, argv[0]
 	}
 	in.Argv[0] = path
 	workspaceSandbox := tc.Mode == core.WorkspaceWrite && !tc.WorkspaceEscalated
@@ -157,10 +166,29 @@ func (r *Runner) launch(ctx context.Context, tc core.ToolContext) (json.RawMessa
 		return nil, err
 	}
 	spec.CheckStart = func() error {
+		if err := r.confirmExecution(ctx, ex); err != nil {
+			return err
+		}
+		if err := r.checkReviewedFiles(ctx, ex.ReviewedFiles); err != nil {
+			return err
+		}
+		if hasQuery {
+			if query.ListPath != "" && (query.ReadVersion == "" || r.ListingRevision(ctx, query.ListPath) != query.ReadVersion) {
+				return core.ErrDenied
+			}
+			if query.ReadPath != "" {
+				if err := r.checkReviewedFiles(ctx, map[string]string{query.ReadPath: query.ReadVersion}); err != nil {
+					return err
+				}
+			}
+			if _, _, rev := r.queryCommand(literal, query.Kind, r.search()); rev != query.Revision {
+				return core.ErrDenied
+			}
+		}
 		if r.revision != "" && r.CommandRevision() != r.revision {
 			return core.ErrDenied
 		}
-		return r.confirmExecution(ctx, ex)
+		return nil
 	}
 	if err := r.start(ctx, j, spec, in.Cwd, in.Timeout); err != nil {
 		return nil, err
@@ -255,5 +283,27 @@ func (r *Runner) start(ctx context.Context, j *job, spec proc.Spec, cwd string, 
 		r.retire(j)
 	})
 	r.mu.Unlock()
+	return nil
+}
+
+// The command may have waited for a scheduler slot or checkpoint after
+// review. Use the pinned root, without re-entering Runner.Run under its locks.
+func (r *Runner) checkReviewedFiles(ctx context.Context, versions map[string]string) error {
+	if len(versions) == 0 {
+		return nil
+	}
+	def, _ := core.BuiltinTool("read_file")
+	for path, want := range versions {
+		args, err := json.Marshal(map[string]string{"path": path})
+		if err != nil {
+			return core.ErrDenied
+		}
+		call := core.ToolCall{Tool: def.Ref, Args: args}
+		data, err := core.RunAutomaticRead(ctx, r.cfg.Root, r.identity, call)
+		var page struct{ Version string }
+		if err != nil || json.Unmarshal(data, &page) != nil || want == "" || page.Version != want {
+			return core.ErrDenied
+		}
+	}
 	return nil
 }

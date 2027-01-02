@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/core"
 	"github.com/superquail/quailharness/runner/local"
 )
@@ -759,7 +760,7 @@ func (e *Engine) execute(ctx context.Context, id string) (out core.Reply, failur
 			if !summarizing {
 				f.InstructionVersion = cur.InstructionVersion
 				for _, m := range cur.Inbox {
-					if text, ok := approvalUserInboxText(m); ok {
+					if text, ok := approval.InboxText(m); ok {
 						f.UserInputs = append(f.UserInputs, text)
 					}
 				}
@@ -1325,7 +1326,7 @@ func (a agentsService) hostSpawn(ctx context.Context, parent, name string, in Sp
 			// reviewer allow must also respect changes during inference.
 			if reason := a.reviewedHostPolicy(ctx, t, mode, callRow{Call: pending.Call}); reason != "" {
 				rv := pending.Review
-				rv.markStale(reason)
+				rv.MarkStale(reason)
 				if err := a.update(ctx, func(tx Transaction) error {
 					return put(tx, "approval_reviews", rv.ID, rv)
 				}); err != nil {
@@ -1661,12 +1662,19 @@ func (e *Engine) complete(id string, reply core.Reply, failure error) {
 				// The next model request will also include the stopped input.
 				sess.ContextAnchor = nil
 			}
-			if !cur.UserStopped && !t.SummaryOnly && root.InstructionVersion > 0 {
-				saved, err := get[struct{ UserInputs []string }](tx, "frames", id)
+			if !cur.UserStopped && !t.SummaryOnly && (root.InstructionVersion > 0 || state == "Failed" && root.requiresReview(root.Mode)) {
+				saved, err := get[struct {
+					UserInputs []string
+					Messages   []core.Message
+					HistoryLen int
+				}](tx, "frames", id)
 				if err != nil && !errors.Is(err, core.ErrNotFound) {
 					return err
 				}
 				frame.UserInputs = saved.UserInputs
+				if state == "Failed" && root.requiresReview(root.Mode) {
+					cur.ApprovalProgress = approval.VerifiedProgress(saved.Messages, saved.HistoryLen, cur.ID, core.ToolCall{})
+				}
 			}
 			if (state == "Failed" || state == "Unknown") && sess.InternalHistory && !t.SummaryOnly {
 				// The next request includes this input, so a previous usage
@@ -1674,7 +1682,7 @@ func (e *Engine) complete(id string, reply core.Reply, failure error) {
 				sess.ContextAnchor = nil
 				cur.FailedInputs = frame.UserInputs
 				for _, m := range root.Inbox {
-					if text, ok := approvalUserInboxText(m); ok {
+					if text, ok := approval.InboxText(m); ok {
 						cur.FailedInputs = append(cur.FailedInputs, text)
 					}
 				}
@@ -1718,7 +1726,7 @@ func (e *Engine) complete(id string, reply core.Reply, failure error) {
 		// reviews. Publish them to later turns only at finalization, so an
 		// explicit stop cannot leave attachment text or grants in the log.
 		if !cur.UserStopped {
-			if er = rememberApprovalUserInputs(tx, sess.ID, frame.UserInputs, baseSeq+1); er != nil {
+			if er = rememberApprovalUserInputs(tx, sess.ID, cur, frame.UserInputs, baseSeq+1); er != nil {
 				return er
 			}
 		}

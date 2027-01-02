@@ -71,16 +71,6 @@ func uploadTextBytes(text string, userText *string) (*int, error) {
 	return &size, nil
 }
 
-func promptText(text string, size *int) string {
-	if size == nil {
-		return text
-	}
-	if *size < 0 || *size > len(text) || !utf8.ValidString(text[:*size]) {
-		return ""
-	}
-	return text[:*size]
-}
-
 type appendUpload struct {
 	userTextBytes *int
 	session       *Session

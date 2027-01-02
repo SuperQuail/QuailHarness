@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	reviewpkg "github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/app/toolset"
 	"github.com/superquail/quailharness/core"
 )
@@ -133,7 +134,7 @@ func TestAppManagedJob(t *testing.T) {
 				t.Fatal(owner.Inbox, err)
 			}
 			msg := owner.Inbox[0]
-			if _, user := approvalUserInboxText(msg); user || msg.ID == "" || msg.RunID != c.RunID || !strings.Contains(msg.Text, "job.finished") || strings.Contains(msg.Text, "private-generation") || strings.Contains(msg.Text, ref) {
+			if _, user := reviewpkg.InboxText(msg); user || msg.ID == "" || msg.RunID != c.RunID || !strings.Contains(msg.Text, "job.finished") || strings.Contains(msg.Text, "private-generation") || strings.Contains(msg.Text, ref) {
 				t.Fatal(msg)
 			}
 			def, _ := core.BuiltinTool("job_list")
@@ -467,7 +468,7 @@ func TestAppTTYReviewAndModeChange(t *testing.T) {
 				t.Fatal(res, calls, reviewer.count())
 			}
 			for i, op := range []core.ToolCall{cmd, input} {
-				var ev approvalEvidence
+				var ev reviewpkg.Evidence
 				msg := reviewer.request(i).Messages[0].Text
 				if decode([]byte(msg), &ev) != nil || !bytes.Equal(ev.Args, op.Args) || ev.Tool.SchemaTruncated || strings.Contains(msg, "private-generation") {
 					t.Fatal(msg)
@@ -507,7 +508,7 @@ func TestAppCommandReview(t *testing.T) {
 	if err != nil || res.State != "Succeeded" || reviewer.count() != 1 || runner.count() != 1 {
 		t.Fatal(res, err)
 	}
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	err = decode([]byte(reviewer.request(0).Messages[0].Text), &ev)
 	defs, listErr := e.Tools().List(t.Context(), task)
 	if err != nil || listErr != nil || len(defs) != 1 || !bytes.Equal(ev.Tool.Schema, defs[0].Schema) || !bytes.Equal(ev.Args, call.Args) {

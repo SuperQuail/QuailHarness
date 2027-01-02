@@ -459,7 +459,7 @@ func (a agentsService) spawnWithReview(ctx context.Context, parent, name string,
 					return getErr
 				}
 				if rv.ConsumedAt == nil && rv.FailureReason == "" {
-					rv.markStale(staleReason)
+					rv.MarkStale(staleReason)
 					return put(tx, "approval_reviews", rv.ID, rv)
 				}
 				return nil

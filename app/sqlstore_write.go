@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/app/internal/store/ent"
 	"github.com/superquail/quailharness/app/internal/store/ent/event"
 	"github.com/superquail/quailharness/app/internal/store/ent/message"
@@ -163,10 +164,11 @@ func (t sqlTx) write(bucket, key string, value any) error {
 			TaskID, WaitReason, ApprovalID string
 			Cursor                         int64
 			Input                          core.Message
-			UserTextBytes                  *int             `json:",omitempty"`
-			FailedInputs                   []string         `json:",omitempty"`
-			UserStopped                    bool             `json:",omitempty"`
-			Timeline                       []timelineAppend `json:",omitempty"`
+			UserTextBytes                  *int               `json:",omitempty"`
+			ApprovalProgress               *approval.Progress `json:",omitempty"`
+			FailedInputs                   []string           `json:",omitempty"`
+			UserStopped                    bool               `json:",omitempty"`
+			Timeline                       []timelineAppend   `json:",omitempty"`
 			Limits                         Budget
 			Reserved                       usageHold
 			Plans                          []plan
@@ -178,7 +180,7 @@ func (t sqlTx) write(bucket, key string, value any) error {
 			Result                         RunResult
 		}{
 			Transcript: r.Transcript, TaskID: r.TaskID, WaitReason: r.WaitReason, ApprovalID: r.ApprovalID, Cursor: r.Cursor,
-			Input: r.Input, UserTextBytes: r.UserTextBytes, FailedInputs: r.FailedInputs, UserStopped: r.UserStopped, Timeline: r.Timeline, Limits: r.Limits, Reserved: r.Reserved, Plans: r.Plans, Rejected: r.Rejected,
+			Input: r.Input, UserTextBytes: r.UserTextBytes, FailedInputs: r.FailedInputs, ApprovalProgress: r.ApprovalProgress, UserStopped: r.UserStopped, Timeline: r.Timeline, Limits: r.Limits, Reserved: r.Reserved, Plans: r.Plans, Rejected: r.Rejected,
 			RejectedPlans: r.RejectedPlans, QuestionID: r.QuestionID, ModelSwitchReason: r.ModelSwitchReason, ModelResponded: r.ModelResponded, Result: r.Result,
 			ChildConversation: r.ChildConversation,
 		})

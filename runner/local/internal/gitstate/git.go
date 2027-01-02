@@ -102,7 +102,10 @@ func newHandle() (handle, error) {
 // parent Git process or a hostile environment cannot point the commands at
 // another repository, index, config file or diff driver.
 func gitEnv() []string {
-	parent := os.Environ()
+	return isolatedEnv(os.Environ())
+}
+
+func isolatedEnv(parent []string) []string {
 	out := make([]string, 0, len(parent)+14)
 	for _, kv := range parent {
 		name, _, _ := strings.Cut(kv, "=")
@@ -303,4 +306,20 @@ func samePath(a, b string) bool {
 		return true
 	}
 	return runtime.GOOS == "windows" && strings.EqualFold(a, b)
+}
+
+// QuerySettings applies the same transport, driver, hook and pager limits
+// to classified exec_command queries. Keep the runner's filtered environment.
+func QuerySettings(root string, args, env []string) ([]string, []string) {
+	out := append([]string{"--no-pager"}, configOverrides...)
+	out = append(out, args...)
+	switch args[0] {
+	case "status":
+		out = append(out, "--ignore-submodules=all")
+	case "diff":
+		out = append(out, "--no-ext-diff", "--no-textconv", "--ignore-submodules=all")
+	case "log":
+		out = append(out, "--no-ext-diff", "--no-textconv", "--no-show-signature", "--no-notes")
+	}
+	return out, append(isolatedEnv(env), "GIT_CEILING_DIRECTORIES="+filepath.Dir(root))
 }

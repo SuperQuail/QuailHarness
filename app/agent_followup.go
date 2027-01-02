@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/core"
 )
 
@@ -148,10 +149,10 @@ func followupContext(history []AgentLine, tools []string, limit int) string {
 		if remaining < 96 {
 			break
 		}
-		text, cut := clipEvidenceText(item.Text, min(4096, remaining-48))
+		text, cut := approval.Clip(item.Text, min(4096, remaining-48))
 		entry := line{item.Sender, text}
 		for len(raw(entry))+1 > remaining && len(entry.Text) > 32 {
-			entry.Text, cut = clipEvidenceText(entry.Text, len(entry.Text)/2)
+			entry.Text, cut = approval.Clip(entry.Text, len(entry.Text)/2)
 		}
 		out.Truncated = out.Truncated || cut
 		out.Conversation = append(out.Conversation, entry)

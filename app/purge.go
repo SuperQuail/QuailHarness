@@ -389,7 +389,7 @@ func purgeSession(tx Transaction, id string) error {
 	}
 	for _, bucket := range []string{
 		"tasks", "instances", "attempts", "leases", "checkpoints", "transfers",
-		"tool_calls", "approval_reviews", "approvals", "grants", "jobs", "usage_records", "memory", "forgotten_memory",
+		"tool_calls", "approval_reviews", "approval_memory", "approvals", "grants", "jobs", "usage_records", "memory", "forgotten_memory",
 	} {
 		err := visitRows(tx, bucket, func(key string, row link) error {
 			if row.SessionID != id &&

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	reviewpkg "github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/app/toolset"
 	"github.com/superquail/quailharness/core"
 )
@@ -502,7 +503,7 @@ func TestAgentFollowupReview(t *testing.T) {
 				t.Fatalf("review count %d, expected a separate tool review", reviewer.count())
 			}
 			for i := 1; i < reviewer.count(); i++ {
-				var ev approvalEvidence
+				var ev reviewpkg.Evidence
 				if err := decode([]byte(reviewer.request(i).Messages[0].Text), &ev); err != nil {
 					t.Fatal(err)
 				}

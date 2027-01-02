@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/core"
 )
 
@@ -19,8 +20,9 @@ type runRow struct {
 	Input             core.Message
 	UserTextBytes     *int `json:",omitempty"`
 	Timeline          []timelineAppend
-	UserStopped       bool     // A user stop, distinct from deletion and worker loss.
-	FailedInputs      []string // accepted user corrections retained when a run fails
+	UserStopped       bool               // A user stop, distinct from deletion and worker loss.
+	ApprovalProgress  *approval.Progress `json:",omitempty"`
+	FailedInputs      []string           // accepted user corrections retained when a run fails
 	Key, ModelID      string
 	Started           time.Time
 	Limits            Budget

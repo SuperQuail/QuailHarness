@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	reviewpkg "github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/app/toolset"
 	"github.com/superquail/quailharness/core"
 )
@@ -60,7 +61,7 @@ func approvalAgentSpawnEvidenceMatchesAvailable(t *testing.T, e *Engine, taskID 
 	if reviewer.count() == 0 {
 		t.Fatal("reviewer was not called")
 	}
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err = json.Unmarshal([]byte(reviewer.request(0).Messages[0].Text), &ev); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +182,7 @@ func TestApprovalReviewAgentSpawnWithoutRolesKeepsStaticEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ev approvalEvidence
+	var ev reviewpkg.Evidence
 	if err = json.Unmarshal(snap.Evidence, &ev); err != nil {
 		t.Fatal(err)
 	}

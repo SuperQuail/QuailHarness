@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/app/internal/store/ent/run"
 	"github.com/superquail/quailharness/core"
 )
@@ -121,10 +122,10 @@ func readTurns(ctx context.Context, r Reader, sid string, display *timelineSnaps
 					// The timeline contains accepted appends in order, including
 					// ones not yet consumed when the worker stopped. Exclude
 					// inbox notifications, attachments and the cancellation reason.
-					input.Text = promptText(input.Text, data.UserTextBytes)
+					input.Text = approval.TypedText(input.Text, data.UserTextBytes)
 					turn := failedTurn{state: state, input: input, taskID: data.TaskID}
 					for _, item := range data.Timeline {
-						text := promptText(item.Text, item.UserTextBytes)
+						text := approval.TypedText(item.Text, item.UserTextBytes)
 						if text == "" {
 							text = "[Previous attachment omitted]"
 						}
@@ -351,13 +352,13 @@ func boundedFailures(failed []failedTurn, first int, progress map[string]string,
 				progress[id] = progress[id][:max(0, cut)]
 			}
 			room -= len(progress[id])
-			f.input.Text, _ = clipEvidenceText(f.input.Text, room-min(room/2, lastCost))
+			f.input.Text, _ = approval.Clip(f.input.Text, room-min(room/2, lastCost))
 			room -= len(f.input.Text)
 			// Select a suffix from newest to oldest, then deliver it in order.
 			start := len(f.followups)
 			for start > 0 && room > 4 {
 				start--
-				f.followups[start], _ = clipEvidenceText(f.followups[start], room-4)
+				f.followups[start], _ = approval.Clip(f.followups[start], room-4)
 				room -= len(f.followups[start]) + 4
 			}
 			f.followups = f.followups[start:]

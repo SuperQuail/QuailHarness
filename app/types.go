@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/app/toolset"
 	"github.com/superquail/quailharness/core"
 	"github.com/superquail/quailharness/core/prompt"
@@ -210,26 +211,9 @@ type Checkpoint struct {
 
 type Budget struct{ MicroUSD, Tokens, Calls, Seconds int64 }
 
-type Approval struct {
-	ExternalRead bool
-	// ReviewID links a human decision to the reviewer's request for confirmation.
-	// Arguments is the complete tool input for that decision.
-	ReviewID, Arguments                                          string
-	Root                                                         string
-	WorkspaceEscalation                                          bool
-	ID, TaskID, CallID, Applicant, Purpose, TargetHash, Baseline string
-	Command, Diff, Recipient, Risk, Alternative, NodeID          string
-	Paths                                                        []string
-	ExpiresAt                                                    time.Time
-	MaxMicroUSD                                                  *int64
-	Version                                                      int64
-}
-
-type Resolution struct {
-	ApprovalID string
-	Choice     core.Choice
-	Reason     string
-}
+// Approval and Resolution are the public human confirmation API.
+type Approval = approval.Approval
+type Resolution = approval.Resolution
 
 type NodeConfig struct{ Name, Endpoint, CredentialRef string }
 

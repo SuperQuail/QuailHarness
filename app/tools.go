@@ -14,6 +14,10 @@ import (
 )
 
 type callRow struct {
+	// Filled on the last host-policy check. Never restored from storage or
+	// model input. The runner checks these reads again after queueing.
+	reviewedFiles       map[string]string
+	SourcesDigest       string             `json:",omitempty"`
 	AutomaticRead       bool               `json:",omitempty"`
 	HostConfirmation    bool               `json:",omitempty"` // A separate host ask was approved for this call.
 	RememberFile        bool               `json:",omitempty"`
@@ -39,13 +43,6 @@ type callRow struct {
 	ModelCallID, TurnID string
 	Ordinal             int
 	ReviewID            string
-}
-
-type approvalRow struct {
-	Approval
-	RunID, Scope, State                     string
-	PolicyID, ResolutionKey, DecisionReason string
-	ResolvedAt                              time.Time
 }
 
 type Reconciler interface {
@@ -287,7 +284,7 @@ func (s toolsService) Call(ctx context.Context, id string, call core.ToolCall, o
 		return core.ToolResult{}, err
 	}
 	binding := check.binding
-	if decision.Verdict == core.VerdictReview {
+	if decision.Verdict == core.VerdictReview || decision.Verdict == "allow" && binding.rule(call.Tool.Name) {
 		return s.reviewCall(ctx, t, call, check, opts...)
 	}
 	checkedModel := t.ModelID
@@ -326,7 +323,7 @@ func (s toolsService) Call(ctx context.Context, id string, call core.ToolCall, o
 		row.PolicyID, row.PolicyRevision = current.policyID, current.policyRevision
 		row.AutomaticRead = check.automaticRead
 		row.Effect = effectful(call)
-		if binding.File.Path != "" && decision.Verdict != "deny" {
+		if (binding.File.Path != "" || binding.rule(call.Tool.Name)) && decision.Verdict != "deny" {
 			row.CommandBinding = binding
 		}
 		if commandTool(call) && decision.Verdict != "deny" {
@@ -424,65 +421,6 @@ func callBaseline(c core.ToolCall) string {
 		return in.Baseline
 	}
 	return in.ExpectedVersion
-}
-
-func makeApproval(t taskRow, c callRow, d core.Decision) approvalRow {
-	var in struct {
-		Path, From, To, Content, Patch string
-		PatchRef                       string `json:"patch_ref"`
-		Edits                          json.RawMessage
-		Baselines                      map[string]string
-	}
-	_ = decode(c.Call.Args, &in)
-	ap := Approval{ID: uid(), TaskID: t.ID, CallID: c.Result.CallID, Applicant: t.InstanceID, Purpose: c.Call.Tool.Name, TargetHash: effectTarget(c), Baseline: c.Call.Baseline, Version: 1, ExpiresAt: approvalDeadline(c.Call), Risk: d.Reason}
-	if f := c.CommandBinding.File; f.Path != "" {
-		in.Path = f.Path
-		ap.ExternalRead = !f.Trusted && c.CommandBinding.FileGrant == ""
-		ap.Arguments = string(c.Call.Args)
-	}
-	if c.ReviewID != "" || commandTool(c.Call) || c.Workspace.ID != "" || ap.ExternalRead {
-		ap.Root, ap.NodeID = c.Root, nodeFor(t)
-		if ap.Applicant == "" {
-			ap.Applicant = t.ID
-		}
-	}
-	if c.ReviewID != "" {
-		ap.ReviewID = c.ReviewID
-		ap.Arguments = string(c.Call.Args)
-	}
-	if commandTool(c.Call) {
-		// Keep argument boundaries, the interpreter and execution options visible.
-		ap.Command = string(c.Call.Args)
-		ap.WorkspaceEscalation = c.WorkspaceEscalation
-		if c.WorkspaceEscalation {
-			reason := strings.TrimSpace(c.CommandBinding.Preflight.Reason)
-			if reason == "" {
-				reason = "执行器要求在文件沙箱外运行此命令。"
-			}
-			ap.Risk = "单次命令获得该用户全部文件权限。本次执行将脱离文件沙箱。原因：" + reason
-			if d.Reason != "" && d.Reason != c.CommandBinding.Preflight.Reason {
-				ap.Risk += "\n" + d.Reason
-			}
-		}
-	}
-	ap.Diff = in.Content + in.Patch
-	if in.Edits != nil {
-		ap.Diff = string(in.Edits)
-	}
-	if in.PatchRef != "" {
-		ap.Diff = "artifact " + in.PatchRef
-	}
-	for path := range in.Baselines {
-		ap.Paths = append(ap.Paths, path)
-	}
-	slices.Sort(ap.Paths)
-	for _, p := range []string{in.Path, in.From, in.To} {
-		if p != "" {
-			ap.Paths = append(ap.Paths, p)
-		}
-	}
-	ap.Baseline = callBaseline(c.Call)
-	return approvalRow{Approval: ap, RunID: t.RunID, Scope: t.Scope, State: "Pending", PolicyID: c.PolicyID}
 }
 
 // ChildSendError rejects a message with the verified child state and a public
@@ -689,6 +627,9 @@ func (e *Engine) invoke(ctx context.Context, id string, approved bool) (core.Too
 	if err == nil {
 		// beginDispatch checks the live run and task together. Reviewed calls
 		// also record why a state or authorization change blocked dispatch.
+		if row.SourcesDigest != "" {
+			row.reviewedFiles = make(map[string]string)
+		}
 		if err = e.beginDispatch(ctx, row); err != nil {
 			if ctx.Err() != nil {
 				return core.ToolResult{}, ctx.Err()
@@ -806,196 +747,45 @@ func (e *Engine) invoke(ctx context.Context, id string, approved bool) (core.Too
 	return result, nil
 }
 
-func closeApprovals(tx Transaction, runID, taskID string) error {
-	return visitRows(tx, "approvals", func(id string, ap approvalRow) error {
-		if ap.RunID != runID || taskID != "" && ap.TaskID != taskID || ap.State != "Pending" {
-			return nil
-		}
-		c, err := get[callRow](tx, "tool_calls", ap.CallID)
-		if err != nil {
-			return err
-		}
-		ap.State = "Cancelled"
-		ap.ResolvedAt = now()
-		ap.Version++
-		c.Result.State = "Cancelled"
-		c.Result.Failure = &core.Failure{Code: "cancelled", Reason: "task ended before approval"}
-		if err = put(tx, "tool_calls", ap.CallID, c); err != nil {
-			return err
-		}
-		return put(tx, "approvals", id, ap)
-	})
-}
-
-func refreshApproval(tx Transaction, r *runRow) error {
-	r.ApprovalID = ""
-	if r.WaitReason == "approval" {
-		r.WaitReason = ""
-	}
-	xs, err := rows[approvalRow](tx, "approvals")
-	if err != nil {
-		return err
-	}
-	for _, x := range xs {
-		if x.RunID == r.ID && x.State == "Pending" {
-			r.ApprovalID = x.ID
-			if r.QuestionID == "" {
-				r.WaitReason = "approval"
-			}
-			break
-		}
-	}
-	return nil
-}
-
-func (a approvalsService) Pending(ctx context.Context, scope string) ([]Approval, error) {
-	aps, err := list[approvalRow](ctx, a.Engine, "approvals")
-	if err != nil {
-		return nil, err
-	}
-	var out []Approval
-	for _, x := range aps {
-		if x.State == "Pending" && (scope == "" || x.Scope == scope) {
-			out = append(out, x.Approval)
-		}
-	}
-	return out, nil
-}
-
-func (a approvalsService) Get(ctx context.Context, id string) (Approval, error) {
-	x, err := read[approvalRow](ctx, a.Engine, "approvals", id)
-	return x.Approval, err
-}
-
-func (a approvalsService) Resolve(ctx context.Context, in Resolution, opts ...Option) (Receipt, error) {
-	if in.Choice != core.Deny && in.Choice != core.AllowOnce && in.Choice != core.AllowSessionRead {
-		return Receipt{}, core.ErrInvalid
-	}
-	if ctx.Value(childIdentity{}) != nil {
-		return Receipt{}, core.ErrDenied
-	}
-	var start bool
-	rec, err := mutate(ctx, a.Engine, "approval.resolve", in, opts, func(tx Transaction, o Option) (Receipt, error) {
-		ap, err := get[approvalRow](tx, "approvals", in.ApprovalID)
-		if err != nil {
-			return Receipt{}, err
-		}
-		if ap.State == "Expired" {
-			return Receipt{}, ErrApprovalExpired
-		}
-		if err = requireVersion(o, ap.Version); err != nil {
-			return Receipt{}, err
-		}
-		if ap.State != "Pending" {
-			return Receipt{}, core.ErrConflict
-		}
-		r, err := get[runRow](tx, "runs", ap.RunID)
-		if err != nil {
-			return Receipt{}, err
-		}
-		if a.blockedSessions[r.SessionID] {
-			return Receipt{}, ErrHistoryOnly
-		}
-		row, err := get[callRow](tx, "tool_calls", ap.CallID)
-		if err != nil {
-			return Receipt{}, err
-		}
-		task, err := get[taskRow](tx, "tasks", row.TaskID)
-		if err != nil {
-			return Receipt{}, err
-		}
-		if terminal(r.State) || r.State == "CancelRequested" || task.Cancel || task.InstructionVersion != row.InstructionVersion ||
-			row.Result.State != "Pending" || ap.TargetHash != effectTarget(row) || row.Root != task.root(a.cfg.Root) || row.Workspace != task.Workspace ||
-			ap.ID != in.ApprovalID || row.Result.ApprovalID != ap.ID || row.Result.CallID != ap.CallID || row.TaskID != ap.TaskID || row.RunID != ap.RunID || row.ReviewID != ap.ReviewID {
-			return Receipt{}, core.ErrConflict
-		}
-		if ap.Expired(now()) {
-			return a.expireApproval(tx, ap)
-		}
-		if in.Choice == core.AllowSessionRead {
-			if !ap.ExternalRead || row.CommandBinding.File.Path == "" || row.CommandBinding.File.Trusted ||
-				row.CommandBinding.SessionID != task.SessionID || task.ParentID != "" || task.InstanceID != "" ||
-				(row.Call.Tool.Name != "read_file" && row.Call.Tool.Name != "read_image") {
-				return Receipt{}, core.ErrDenied
-			}
-			row.RememberFile = true
-		}
-		ap.Version++
-		ap.State = "Denied"
-		ap.ResolutionKey, ap.DecisionReason, ap.ResolvedAt = o.key, in.Reason, now()
-		row.Result.State = "Denied"
-		row.Result.Failure = &core.Failure{Code: "denied", Reason: in.Reason, ReasonCode: "approval_denied"}
-		if in.Choice == core.AllowOnce || in.Choice == core.AllowSessionRead {
-			if commandTool(row.Call) {
-				if !row.matchesCommandApproval(ap) || ap.ID != in.ApprovalID {
-					return Receipt{}, core.ErrDenied
-				}
-				if er := a.checkCommandBinding(tx, task, row); er != nil {
-					return Receipt{}, er
-				}
-			}
-			mode, er := a.attemptMode(tx, task)
-			if er != nil {
-				return Receipt{}, er
-			}
-			if ap.ReviewID != "" && (!task.requiresReview(mode) || task.Cancel || terminal(task.State) || ap.Scope != task.Scope ||
-				ap.Root != row.Root || ap.Purpose != row.Call.Tool.Name || string(raw(json.RawMessage(ap.Arguments))) != string(raw(row.Call.Args))) {
-				return Receipt{}, core.ErrDenied
-			}
-			if mode == core.ReadOnly && (WriteTool(row.Call.Tool.Name) || row.Call.Tool.Name == "job_stop") {
-				return Receipt{}, core.ErrDenied
-			}
-			policy, revision, er := scopePolicy(tx, ap.Scope)
-			if er != nil {
-				return Receipt{}, er
-			}
-			if row.PolicyID != policy || row.PolicyRevision != revision {
-				return Receipt{}, core.ErrDenied
-			}
-			row.GrantID = grantKey(ap.ID)
-			if ap.ReviewID == "" && task.requiresReview(mode) {
-				row.HostConfirmation = true
-			}
-			ap.State = "Approved"
-			row.Result.State = "Running"
-			row.Result.Failure = nil
-			// A synthetic host delegation has more options than the public tool.
-			// Never reinterpret those arguments through the model tool handler.
-			start = !row.HostSpawn
-			prepareEffect(&row)
-		}
-		if err = put(tx, "tool_calls", ap.CallID, row); err != nil {
-			return Receipt{}, err
-		}
-		if err = put(tx, "approvals", ap.ID, ap); err != nil {
-			return Receipt{}, err
-		}
-		if in.Choice == core.AllowOnce || in.Choice == core.AllowSessionRead {
-			if err = issueGrant(tx, ap, row); err != nil {
-				return Receipt{}, err
-			}
-		}
-		if r.ApprovalID == ap.ID {
-			if err = refreshApproval(tx, &r); err != nil {
-				return Receipt{}, err
-			}
-		}
-		r.Version++
-		return Receipt{ID: ap.ID, State: ap.State, Version: ap.Version, CallID: ap.CallID, ActionID: row.Result.ActionID}, emit(tx, &r, Event{Kind: "approval.resolved", ApprovalID: ap.ID, TaskID: ap.TaskID})
-	})
-	if err == nil && rec.State == "Expired" {
-		return rec, ErrApprovalExpired
-	}
-	if err == nil && start {
-		_, err = a.invoke(ctx, rec.CallID, true)
-	}
-	return rec, err
-}
-
 func (a actionsService) Reconcile(ctx context.Context, id string) (Receipt, error) {
 	row, err := read[callRow](ctx, a.Engine, "tool_calls", id)
 	if err != nil {
 		return Receipt{}, err
 	}
 	return a.Engine.reconcileEffect(ctx, row)
+}
+
+// priorToolCall reproduces mutate's idempotency lookup before a review starts.
+// A keyed retry must never run the reviewer again or dispatch a second time.
+func (s toolsService) priorToolCall(ctx context.Context, id string, call core.ToolCall, opts []Option) (string, bool, error) {
+	o, err := options(opts)
+	if err != nil {
+		return "", false, err
+	}
+	return s.lookupToolCall(ctx, id, call, o)
+}
+
+func (s toolsService) lookupToolCall(ctx context.Context, id string, call core.ToolCall, o Option) (string, bool, error) {
+	if len(o.plans) > 0 {
+		return "", false, core.ErrInvalid
+	}
+	if o.key == "" {
+		return "", false, nil
+	}
+	prior, err := read[operation](ctx, s.Engine, "requests", o.key)
+	if errors.Is(err, core.ErrNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	hash := digest(raw([]any{"tool.call", []any{id, call}, o.version, o.plans}))
+	if prior.Kind != "tool.call" || prior.Hash != hash {
+		return "", false, core.ErrConflict
+	}
+	var callID string
+	if err := decode(prior.Value, &callID); err != nil {
+		return "", false, err
+	}
+	return callID, true, nil
 }

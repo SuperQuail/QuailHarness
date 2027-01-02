@@ -57,7 +57,7 @@ func (e *Engine) localDispatch(ctx context.Context, t taskRow, c callRow, tc cor
 		}
 	}
 	return local.WithExecution(ctx, local.Execution{
-		GroupID: c.ParallelGroup, Service: in.Background || in.TTY,
+		ReviewedFiles: c.reviewedFiles, GroupID: c.ParallelGroup, Service: in.Background || in.TTY,
 		OnQueued: func() { mark(true) }, OnStarted: func() { mark(false) },
 		BeforeStart: func() error {
 			if err := ctx.Err(); err != nil {

@@ -159,7 +159,7 @@ func (e *Engine) jobTool(ctx context.Context, t taskRow, c callRow) (json.RawMes
 		if err != nil {
 			return err
 		}
-		if !visible || job.ID != input.ID {
+		if !visible || job.ID != input.ID || c.Call.Tool.Name == "job_output" && c.CommandBinding.JobGeneration != "" && c.CommandBinding.JobGeneration != jobGeneration(job) {
 			return core.ErrDenied
 		}
 		if c.Call.Tool.Name == "job_input" && (!job.TTY || job.State != "Running") {

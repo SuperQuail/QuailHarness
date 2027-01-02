@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
+	"github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/core"
 	"github.com/superquail/quailharness/runner/local"
 )
@@ -340,8 +342,10 @@ func (e *Engine) checkBoundTool(ctx context.Context, t taskRow, call core.ToolCa
 	}
 	d, err := t.authorize(ctx, tc, runner, policy)
 	if err == nil && d.Verdict != "deny" {
-		e.classifyReview(t, call, check)
-		if d.Verdict == core.VerdictReview && !check.review {
+		if err = e.classifyReview(ctx, t, call, check); err != nil {
+			return core.Decision{}, err
+		}
+		if d.Verdict == core.VerdictReview && (!check.review || binding.rule(call.Tool.Name)) {
 			d.Verdict = "allow"
 		}
 	}
@@ -354,4 +358,221 @@ func (e *Engine) checkBoundTool(ctx context.Context, t taskRow, call core.ToolCa
 		return core.Decision{Verdict: "deny", Reason: "sandbox escalation unavailable under automatic review"}, nil
 	}
 	return d, err
+}
+
+// Capture the authorization that the host policy actually saw. The policy and
+// workspace probes run outside the writer transaction, so a new grant or task
+// attempt must not inherit their decision. Progress and inbox notices are OK.
+type toolAuthorization struct {
+	task, run, session, scope, root string
+	controller                      string
+	workspace                       core.WorkspaceRef
+	attempt                         int
+	instruction                     int64
+	mode                            core.AccessMode
+	inherited                       bool
+	policyID                        string
+	policyRevision                  int64
+}
+
+func (e *Engine) toolAuthorization(r Reader, t taskRow) (toolAuthorization, error) {
+	a := toolAuthorization{
+		task: t.ID, run: t.RunID, session: t.SessionID, scope: t.Scope, root: t.root(e.cfg.Root),
+		workspace: t.Workspace, attempt: t.Attempt, instruction: t.InstructionVersion, inherited: t.InheritedReview, controller: t.Controller,
+	}
+	var err error
+	a.mode, err = e.attemptMode(r, t)
+	if err == nil {
+		a.policyID, a.policyRevision, err = scopePolicy(r, t.Scope)
+	}
+	return a, err
+}
+
+// A policy restricting a role must see the same effective name on preflight,
+// retry and dispatch, including a model call that omitted the default role.
+func policyToolCall(call core.ToolCall) (core.ToolCall, error) {
+	if call.Tool.Name == "agent_spawn" {
+		var args map[string]json.RawMessage
+		if err := decode(call.Args, &args); err != nil || args == nil {
+			return core.ToolCall{}, core.ErrInvalid
+		}
+		if _, ok := args["role"]; !ok {
+			args["role"] = raw("default")
+			call.Args = raw(args)
+		}
+	}
+	return call, nil
+}
+
+// The host policy and local command target may change independently of the
+// stored grant. Recheck both outside the store. The runner still verifies
+// the actual program and environment immediately before launch.
+// A new host ask cannot be satisfied by confirming the reviewer's own ask.
+func (e *Engine) reviewedHostPolicy(ctx context.Context, t taskRow, mode core.AccessMode, c callRow) string {
+	if runner, ok := e.cfg.Runner.(*local.Runner); ok && c.Call.Tool.Name == "exec_command" {
+		binding := c.CommandBinding
+		if binding.EnvironmentRevision != runner.CommandRevision() {
+			return "target_changed"
+		}
+		tc := t.toolContext(e.cfg.Root, binding.Mode, c.Call, "")
+		if binding.Query.Revision != "" && e.bindLocalQuery(ctx, t, tc, runner) != binding.Query {
+			return "target_changed"
+		}
+		if program, err := runner.ProgramRevision(ctx, tc); err != nil || program != binding.ProgramRevision {
+			return "target_changed"
+		}
+	}
+	if c.SourcesDigest != "" {
+		sources := e.approvalSources(ctx, t, c.Call, c.CommandBinding.Mode)
+		if sources.Digest != c.SourcesDigest {
+			return "target_changed"
+		}
+		if c.reviewedFiles != nil {
+			maps.Copy(c.reviewedFiles, sources.Versions)
+		}
+	}
+	if e.cfg.Policy == nil {
+		return ""
+	}
+	call, err := policyToolCall(c.Call)
+	if err != nil {
+		return "arguments_changed"
+	}
+	call.Args = slices.Clone(call.Args)
+	d, err := e.cfg.Policy.Authorize(ctx, t.toolContext(e.cfg.Root, mode, call, ""))
+	if err == nil && (d.Verdict == "allow" || d.Verdict == "ask" && c.HostConfirmation && c.GrantID != "" && c.GrantID == grantKey(c.Result.ApprovalID)) {
+		return ""
+	}
+	return "policy_changed"
+}
+
+type toolCheck struct {
+	authorization toolAuthorization
+	binding       commandBinding
+	automaticRead bool
+	review        bool // Independent of a host's extra human confirmation.
+}
+
+// Only the exact built-in routes below have deterministic approval rules.
+// Keep the normal visibility checks in the handlers, including child ownership,
+// job scope and task ancestry. An auditable rule still consumes one review.
+func (e *Engine) classifyReview(ctx context.Context, t taskRow, call core.ToolCall, check *toolCheck) error {
+	if !t.requiresReview(check.authorization.mode) {
+		return nil
+	}
+	check.review = true
+	def, ok := BuiltinTool(call.Tool.Name)
+	if !ok || def.Ref != call.Tool || e.handlers[call.Tool] != nil {
+		return nil
+	}
+	_, external := e.cfg.Extensions.(MCPSource)
+	external = external || len(e.cfg.MCPServers) > 0 || slices.ContainsFunc(t.Tools, isMCP)
+	runner, localRunner := e.cfg.Runner.(*local.Runner)
+	switch approval.RouteFor(call, external) {
+	case approval.Direct:
+		check.review = false
+	case approval.WorkspaceRead:
+		if e.cfg.Runner == nil || localRunner {
+			normalized, err := core.NormalizeLocalFileCall(t.root(e.cfg.Root), call)
+			if err == nil && core.AutomaticRead(normalized) {
+				restricted, err := e.restrictedReview(ctx, t, approval.ReadNeedsReview)
+				if err != nil || restricted {
+					return err
+				}
+				check.automaticRead = true
+				check.review = false
+			}
+		}
+	case approval.LocalQuery:
+		if localRunner && check.authorization.mode == core.AutoApprove {
+			tc := t.toolContext(e.cfg.Root, check.authorization.mode, call, "")
+			if approval.Classify(call.Tool.Name, call.Args).Query == "" {
+				return nil
+			}
+			restricted, err := e.restrictedReview(ctx, t, approval.QueryNeedsReview)
+			if err != nil || restricted {
+				return err
+			}
+			check.binding.Query = e.bindLocalQuery(ctx, t, tc, runner)
+		}
+	case approval.JobOutput:
+		if !localRunner {
+			return nil
+		}
+		return e.store.View(ctx, func(r Reader) error {
+			gen, err := e.approvedJobGeneration(r, t, call, check.authorization)
+			check.binding.JobGeneration = gen
+			return err
+		})
+	}
+	return nil
+}
+
+func (e *Engine) approvedJobGeneration(r Reader, t taskRow, call core.ToolCall, auth toolAuthorization) (string, error) {
+	var req jobRequest
+	if decode(call.Args, &req) != nil {
+		return "", nil
+	}
+	j, err := get[jobRow](r, "jobs", req.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !j.Reviewed || j.ID != req.ID || j.Remote || j.State == "Unknown" || j.TTY {
+		return "", nil
+	}
+	visible, err := e.mayUseJob(r, t, j)
+	if err != nil || !visible {
+		return "", err
+	}
+	launch, err := get[callRow](r, "tool_calls", j.CallID)
+	if err != nil {
+		return "", err
+	}
+	if launch.TaskID != t.ID || launch.RunID != t.RunID || launch.ReviewID == "" || launch.CommandBinding.Attempt != t.Attempt {
+		return "", nil
+	}
+	review, err := get[ApprovalReview](r, "approval_reviews", launch.ReviewID)
+	if errors.Is(err, core.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !approval.SameJob(review, t.ID, t.RunID, j.CallID, auth.policyID, auth.policyRevision, t.InstructionVersion, auth.mode) {
+		return "", nil
+	}
+	return jobGeneration(j), nil
+}
+
+func (b commandBinding) rule(name string) bool {
+	return name == "exec_command" && b.Query.Revision != "" || name == "job_output" && b.JobGeneration != ""
+}
+
+func (e *Engine) bindLocalQuery(ctx context.Context, t taskRow, tc core.ToolContext, runner *local.Runner) local.QueryBinding {
+	op := approval.Classify(tc.Call.Tool.Name, tc.Call.Args)
+	if op.Query == "" {
+		return local.QueryBinding{}
+	}
+	q := runner.BindQuery(ctx, tc, op.Query)
+	if q.Revision != "" && op.ReadPath != "" {
+		page, err := e.readApprovalFile(ctx, t, tc.Mode, op.ReadPath)
+		if err != nil || page.Version == "" {
+			return local.QueryBinding{}
+		}
+		q.ReadPath, q.ReadVersion = op.ReadPath, page.Version
+	}
+	if q.Revision != "" && op.ListPath != "" {
+		if _, _, err := e.approvalReadContext(ctx, t, tc.Mode, "list_dir", op.ListPath); err != nil {
+			return local.QueryBinding{}
+		}
+		q.ListPath = op.ListPath
+		q.ReadVersion = runner.ListingRevision(ctx, op.ListPath)
+		if q.ReadVersion == "" {
+			return local.QueryBinding{}
+		}
+	}
+	return q
 }
