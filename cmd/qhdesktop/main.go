@@ -111,6 +111,8 @@ func run() error {
 	// trusted page; the host never opens it by itself.
 	o.PickDirectory = shell.PickDirectory
 	o.CaptureAudio = shell.CaptureAudio
+	stopUpdates := enableUpdates(ctx, &o, shell)
+	defer stopUpdates()
 
 	if o.Demo {
 		fmt.Fprintln(os.Stderr, "【离线演示模型】使用真实工作区与工具")

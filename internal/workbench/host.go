@@ -42,6 +42,8 @@ type Options struct {
 	Window func(action, section string) error
 	// ExitDecision receives only a reply to a native window's one-time challenge.
 	ExitDecision func(context.Context, string, string) (bool, error)
+	// DownloadUpdate accepts only the native main document's current grant.
+	DownloadUpdate func(string) error
 	// CaptureAudio streams mono 16 kHz PCM16 to the main desktop document.
 	// Starting requires foreground activation and a document-specific key.
 	CaptureAudio func(context.Context, string, func([]byte) error) error
@@ -57,6 +59,7 @@ type host struct {
 	bot           *bot.Service
 	window        func(action, section string) error
 	exitDecision  func(context.Context, string, string) (bool, error)
+	startUpdate   func(string) error
 	captureAudio  func(context.Context, string, func([]byte) error) error
 	settings      *settings.Store
 	mode          core.AccessMode
@@ -129,7 +132,7 @@ func Serve(ctx context.Context, o Options, launch func(string) error) error {
 	life, stop := context.WithCancel(ctx)
 	defer stop()
 	h := &host{mode: o.accessCeiling(), label: label, ssh: o.SSH && !o.DisableSSH, sshDisabled: o.DisableSSH, window: o.Window, exitDecision: o.ExitDecision, demo: o.Demo, fallback: lm, fallbackID: id, bindFallback: bind,
-		life: life, dataDir: o.DataDir, pickDirectory: o.PickDirectory, captureAudio: o.CaptureAudio}
+		life: life, dataDir: o.DataDir, pickDirectory: o.PickDirectory, captureAudio: o.CaptureAudio, startUpdate: o.DownloadUpdate}
 	// Revisions are safe JS integers. Reject cursors from previous launches.
 	h.revision.Store(time.Now().UnixMicro())
 	if !o.Demo && lm != nil {
@@ -330,6 +333,14 @@ func (h *host) call(ctx context.Context, q request, emit func(object) error) (ob
 		return out, nil
 	case "window":
 		return h.windowAction(q.Action, q.Section)
+	case "desktopUpdate":
+		if h.demo || h.window == nil || h.startUpdate == nil || q.Key == "" || len(q.Key) > 64 {
+			return nil, core.ErrDenied
+		}
+		if err := h.startUpdate(q.Key); err != nil {
+			return nil, errWindow
+		}
+		return object{"ok": true}, nil
 	case "windowDecision":
 		if h.window == nil || h.exitDecision == nil {
 			return nil, core.ErrDenied

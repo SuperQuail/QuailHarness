@@ -1,6 +1,7 @@
 import { Confirmations } from './Confirmations'
 import { Appearance } from './Appearance'
 import { WindowScrollbars } from './WindowScrollbars'
+import { DesktopUpdate } from './DesktopUpdate'
 import { StrictMode, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { domAnimation, LazyMotion } from 'motion/react'
 import { createRoot } from 'react-dom/client'
@@ -79,10 +80,8 @@ function Desktop() {
     if (!window.dispatchEvent(check)) {
       throw Error(check.detail.message || '请先保存或取消正在编辑的内容。')
     }
-    if (settings) {
-      await flushHostSettings()
-      if (host.ready) await saveHostSettings()
-    }
+    await flushHostSettings()
+    if (settings && host.ready) await saveHostSettings()
   }
 
   // A main-window exit asks the settings window to validate its own drafts.
@@ -108,7 +107,7 @@ function Desktop() {
   }
 
   useNativeClose((ticket) => {
-    if (standalone) void leaveSettings(ticket)
+    if (standalone || ticket.startsWith('update-')) void leaveSettings(ticket)
     else if (!exitPending.current) setExitTicket(ticket)
   })
 
@@ -182,9 +181,10 @@ function Desktop() {
               <PanelLeft size={16} />
             </IconButton>
           )}
-          {settings ? <span className="truncate text-sm font-semibold tracking-tight">QuailHarness</span>
-            : <div ref={setBotSlot} className="flex min-w-0 items-center" />}
-          <div role="group" aria-label="窗口控制" className="ml-auto flex h-full shrink-0">
+          {settings ? <span className="mr-auto truncate text-sm font-semibold tracking-tight">QuailHarness</span>
+            : <div ref={setBotSlot} className="mr-auto flex min-w-0 items-center" />}
+          {nativeWindow && !standalone && <DesktopUpdate />}
+          <div role="group" aria-label="窗口控制" className="flex h-full shrink-0">
             <IconButton
               label="最小化窗口"
               className="h-full w-11 rounded-none hover:bg-neutral-100"

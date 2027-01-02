@@ -97,7 +97,11 @@ func (s *Shell) flushPanel(ctx context.Context) bool {
 	if panel == nil || !panel.IsVisible() {
 		return true
 	}
-	ticket, reply := rand.Text(), make(chan bool, 1)
+	return s.flushWindow(ctx, panel, rand.Text())
+}
+
+func (s *Shell) flushWindow(ctx context.Context, panel *application.WebviewWindow, ticket string) bool {
+	reply := make(chan bool, 1)
 	s.mu.Lock()
 	s.saveTicket, s.saveReply = ticket, reply
 	s.mu.Unlock()

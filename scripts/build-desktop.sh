@@ -81,8 +81,9 @@ node -e '
 # Strip only Wails' HTTP User-Agent suffix using a private module copy (-modfile),
 # since Go rejects -overlay replacements beneath GOMODCACHE. Keeps dist-embed overlay.
 node scripts/wails-user-agent-patch.cjs "$work"
-go build -modfile="$work/qh-build.mod" -overlay="$work/embed.json" -tags desktop_embed,production -ldflags '-s -w -H windowsgui' -o "$work/desktop.exe" ./cmd/qhdesktop
 version=${QEGG_VERSION:-$(node -p 'require("./package.json").version')}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || fail '无效的桌面版本'
+go build -modfile="$work/qh-build.mod" -overlay="$work/embed.json" -tags desktop_embed,production -ldflags "-s -w -H windowsgui -X main.desktopVersion=$version" -o "$work/desktop.exe" ./cmd/qhdesktop
 go run ./scripts/desktop-resource "$work/desktop.exe" "$work/QuailHarness.exe" internal/native/taskbar.ico "$version"
 [[ -s $work/QuailHarness.exe ]] || fail '桌面构建没有生成有效的 EXE'
 node -e '

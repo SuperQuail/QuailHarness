@@ -65,6 +65,8 @@ type Shell struct {
 	picker     sync.Mutex
 	microphone sync.Mutex
 	micKey     string
+	updateKey  string
+	updateJSON string
 	main       *application.WebviewWindow
 	panel      *application.WebviewWindow
 	exitTicket string
@@ -176,6 +178,9 @@ func New(cfg Config) (*Shell, error) {
 			w.(*application.WebviewWindow).HandleMessage("wails:runtime:ready")
 			w.ExecJS(navigationGuard)
 			if script := s.microphoneScript(w); script != "" {
+				w.ExecJS(script)
+			}
+			if script := s.updateScript(w); script != "" {
 				w.ExecJS(script)
 			}
 			syncMaximized(true)

@@ -252,6 +252,7 @@ async function run() {
     console.log('Hosted appearance settings, persistence, system changes and drafts OK')
     await p.close()
     await require('./windows.cjs')(b)
+    await require('./update.cjs')(b)
     await require('../startup-workbench.cjs')(b)
     await require('../incremental-workbench.cjs')(b)
     await require('../context-workbench.cjs')(b)
