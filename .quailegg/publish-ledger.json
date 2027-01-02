@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "39fc65a1c4f8045a3019992dbb473a36": {
+      "key": "39fc65a1c4f8045a3019992dbb473a36",
+      "identity": {
+        "schema_version": 1,
+        "repo": "github.com/SuperQuail/QuailHarness",
+        "tags": [
+          "v0.1.0"
+        ],
+        "version": "0.1.0",
+        "mode": "pr",
+        "fingerprint": "sha256:69e047fa16e4059eff1dfbba53524cc011943f0865bd412d9e71f8f7e649842c",
+        "source_commit": "d584a6263502cc8de19b1f7e49a57e7d6c358ea2"
+      },
+      "run_id": "20270102T002718-300",
+      "created_at": "2027-01-02T00:27:18.4653596Z",
+      "updated_at": "2027-01-02T00:35:02.2806442Z",
+      "round": {
+        "release_enabled": true
+      },
+      "packages": {
+        "go@github.com/superquail/quailharness": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "go@github.com/superquail/quailharness",
+            "version": "0.1.0",
+            "target": "go"
+          },
+          "resolver": "go",
+          "path": ".",
+          "outcome": "skipped",
+          "reason": "publish_false",
+          "run_id": "20270102T003309-7800",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "2027-01-02T00:34:42.1113987Z"
+        },
+        "npm@quail-harness-desktop": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "npm@quail-harness-desktop",
+            "version": "0.1.0",
+            "target": "npm"
+          },
+          "resolver": "npm",
+          "path": ".",
+          "outcome": "skipped",
+          "reason": "publish_false",
+          "run_id": "20270102T003309-7800",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "2027-01-02T00:34:44.833322Z"
+        },
+        "npm@quail/playground": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "npm@quail/playground",
+            "version": "0.1.0",
+            "target": "npm"
+          },
+          "resolver": "npm",
+          "path": "apps/playground",
+          "outcome": "skipped",
+          "reason": "publish_false",
+          "run_id": "20270102T003309-7800",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "2027-01-02T00:34:46.1597466Z"
+        },
+        "npm@quail/ui": {
+          "key": {
+            "repo": "github.com/SuperQuail/QuailHarness",
+            "package": "npm@quail/ui",
+            "version": "0.1.0",
+            "target": "npm"
+          },
+          "resolver": "npm",
+          "path": "packages/ui",
+          "outcome": "skipped",
+          "reason": "publish_false",
+          "run_id": "20270102T003309-7800",
+          "started_at": "0001-01-01T00:00:00Z",
+          "finished_at": "2027-01-02T00:34:43.4963435Z"
+        }
+      },
+      "steps": {
+        "assets": {
+          "status": "done",
+          "at": "2027-01-02T00:34:40.7376632Z"
+        },
+        "github-release": {
+          "status": "done",
+          "at": "2027-01-02T00:34:59.3307705Z"
+        },
+        "publish": {
+          "status": "done",
+          "at": "2027-01-02T00:34:47.5783512Z"
+        },
+        "push": {
+          "status": "done",
+          "at": "2027-01-02T00:34:51.9146331Z"
+        },
+        "sync": {
+          "status": "done",
+          "at": "2027-01-02T00:35:02.2806442Z"
+        },
+        "tag": {
+          "status": "done",
+          "at": "2027-01-02T00:34:49.1053747Z"
+        }
+      }
+    }
+  }
+}
