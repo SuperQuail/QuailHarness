@@ -1,0 +1,94 @@
+{
+  "schema_version": 2,
+  "version": "0.1.0",
+  "created_at": "2027-01-02T00:29:23.4069627Z",
+  "mode": "pr",
+  "fingerprint": "sha256:69e047fa16e4059eff1dfbba53524cc011943f0865bd412d9e71f8f7e649842c",
+  "repo": {
+    "host": "github.com",
+    "owner": "SuperQuail",
+    "name": "QuailHarness",
+    "url": "https://github.com/SuperQuail/QuailHarness"
+  },
+  "verified": {
+    "commands": [
+      "npm run build",
+      "go test ./...",
+      "npm run test:ui"
+    ],
+    "skipped": false,
+    "at": "2027-01-02T00:29:23.4069627Z"
+  },
+  "packages": [
+    {
+      "name": "go@github.com/superquail/quailharness",
+      "path": ".",
+      "resolver": "go",
+      "current": "0.0.0",
+      "next": "0.1.0",
+      "bump": "minor",
+      "tag": "v0.1.0",
+      "publish": false
+    },
+    {
+      "name": "npm@quail/ui",
+      "path": "packages/ui",
+      "resolver": "npm",
+      "current": "0.0.0",
+      "next": "0.1.0",
+      "bump": "minor",
+      "tag": "v0.1.0",
+      "publish": false
+    },
+    {
+      "name": "npm@quail-harness-desktop",
+      "path": ".",
+      "resolver": "npm",
+      "current": "0.0.0",
+      "next": "0.1.0",
+      "bump": "minor",
+      "tag": "v0.1.0",
+      "publish": false
+    },
+    {
+      "name": "npm@quail/playground",
+      "path": "apps/playground",
+      "resolver": "npm",
+      "current": "0.0.0",
+      "next": "0.1.0",
+      "bump": "minor",
+      "tag": "v0.1.0",
+      "publish": false
+    }
+  ],
+  "releases": [
+    {
+      "version": "0.1.0",
+      "tag": "v0.1.0",
+      "packages": [
+        "go@github.com/superquail/quailharness",
+        "npm@quail-harness-desktop",
+        "npm@quail/playground",
+        "npm@quail/ui"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "file": ".changes/initial-commit.md",
+      "type": "feat",
+      "scope": "project",
+      "bump": "minor",
+      "packages": [
+        "npm@quail-harness-desktop"
+      ],
+      "body": "Manage multiple projects and agent sessions in the Windows desktop app, choose models, and connect to remote projects over SSH. The installer includes Linux x64 and ARM64 runners. You can approve remote installation and updates or manage the runner yourself.",
+      "commit": "d8551214997e9b934c3741bcbd85633804d6ab46",
+      "commit_url": "https://github.com/SuperQuail/QuailHarness/commit/d8551214997e9b934c3741bcbd85633804d6ab46",
+      "author": "Wsrsq"
+    }
+  ],
+  "qegg": {
+    "version": "0.15.0"
+  }
+}
