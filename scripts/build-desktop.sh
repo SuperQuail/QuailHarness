@@ -36,6 +36,9 @@ work=$(mktemp -d ./.build-desktop.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 1' INT TERM HUP
 cp -R -- package.json package-lock.json tsconfig.json vite.config.ts index.html settings.html src "$work/"
+# The settings UI imports the same role prompts as the Go workbench.
+mkdir -p -- "$work/app/workbench"
+cp -- app/workbench/role_prompts.json "$work/app/workbench/"
 for pkg in packages/ui apps/playground; do
   mkdir -p -- "$work/$pkg"
   for file in "$pkg"/*; do
