@@ -14,56 +14,104 @@ on:
       - "packages/ui/package.json"
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
+env:
+  QEGG_CLI_VERSION: v0.15.0
+  QEGG_LANG: en
 
 concurrency:
   group: qegg-release
   cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    if: github.actor != 'github-actions[bot]'
+  prepare:
+    if: github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      phase: ${{ steps.plan.outputs.phase }}
+      source: ${{ steps.plan.outputs.source }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Configure git
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.26', cache: true }
+      - name: Install qegg
+        run: go install github.com/SuperQuail/QuailEgg/cmd/qegg@${{ env.QEGG_CLI_VERSION }}
+      - name: Check and plan release
+        id: plan
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          qegg check --json | jq -e 'if .mode == "pr" then . else error("Expected PR release mode") end'
+          phase=$(qegg plan --json | jq -er .phase)
+          case "$phase" in
+            none|version) ;;
+            publish)
+              # Match the snapshot QuailEgg tags, even if main has advanced.
+              fingerprint=$(jq -er .fingerprint .quailegg/release.json)
+              source=$(git log -1 --first-parent --format=%H -S "$fingerprint" -- .quailegg/release.json)
+              if [[ -z "$source" ]]; then
+                echo "Cannot locate the merged release snapshot" >&2
+                exit 1
+              fi
+              echo "source=$source" >> "$GITHUB_OUTPUT"
+              ;;
+            *) echo "Unexpected QuailEgg phase: $phase" >&2; exit 1 ;;
+          esac
+          echo "phase=$phase" >> "$GITHUB_OUTPUT"
+      - name: Create or update release PR
+        if: steps.plan.outputs.phase == 'version'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          qegg release --yes --skip-verify
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.phase == 'publish'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      QH_UI_TRANSIENT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          fetch-depth: 0
+      - name: Configure Git and Windows temporary paths
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Use full paths so Git and Go agree on the Windows temporary directory.
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - uses: actions/setup-go@v5
         with: { go-version: '1.26', cache: true }
-      - uses: actions/setup-node@v4
-        with: { node-version: 20, registry-url: 'https://registry.npmjs.org' }
       - name: Install qegg
-        run: go install github.com/SuperQuail/QuailEgg/cmd/qegg@v0.15.0
-      - name: Check release branch
-        if: github.ref != 'refs/heads/main'
-        run: throw 'Run releases from the main branch.'
+        run: go install github.com/SuperQuail/QuailEgg/cmd/qegg@${{ env.QEGG_CLI_VERSION }}
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: go mod download
-      - name: Set up release environment
-        run: |
-          # Use full paths so Git and Go agree on the Windows temporary directory.
-          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
-          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
-          "QEGG_LANG=en" >> $env:GITHUB_ENV
-          "QH_UI_TRANSIENT=1" >> $env:GITHUB_ENV
+      # QuailEgg v0.15.0 only invokes [verify] automatically in the version phase.
+      - run: qegg verify
       - name: Install NSIS
         run: |
           if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
             choco install nsis --yes --no-progress
           }
-      - name: Release
+      - name: Build installer and publish release
         run: qegg release --yes
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}

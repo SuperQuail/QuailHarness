@@ -16,31 +16,8 @@ github_release = true
 commit_message = "chore(release): v{{version}}"
 
 [release.workflow]
-runner = "windows-latest"
-timeout_minutes = 60
-yaml = '''
-- name: Check release branch
-  if: github.ref != 'refs/heads/main'
-  run: throw 'Run releases from the main branch.'
-- uses: actions/setup-node@v6
-  with:
-    node-version: '24'
-    cache: npm
-- run: npm ci --no-audit --no-fund
-- run: go mod download
-- name: Set up release environment
-  run: |
-    # Use full paths so Git and Go agree on the Windows temporary directory.
-    "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
-    "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
-    "QEGG_LANG=en" >> $env:GITHUB_ENV
-    "QH_UI_TRANSIENT=1" >> $env:GITHUB_ENV
-- name: Install NSIS
-  run: |
-    if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
-      choco install nsis --yes --no-progress
-    }
-'''
+# qegg-release.yml defers [verify] to the Windows publish job.
+mode = "external"
 
 [release.assets]
 commands = ["npm run build:installer"]

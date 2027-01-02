@@ -47,10 +47,10 @@ qegg verify
 qegg commit -m "fix(desktop): restore the main window" --body "从任务栏重新打开应用时恢复主窗口。" --packages go@github.com/superquail/quailharness:patch
 ```
 
-Go 模块和三个私有 npm 包共用版本。推送含发布记录的提交到 `main` 后，GitHub Actions 创建或更新 `release` 分支的发布 PR。仓库需要允许 Actions 创建 PR。合并发布 PR 后，QuailEgg 构建安装包，创建版本标签和 GitHub Release。
+Go 模块和三个私有 npm 包共用版本。向 `main` 推送变更记录后，GitHub Actions 在 Ubuntu 上检查发布计划，创建或更新 `release` 分支的发布 PR。仓库需要允许 Actions 创建 PR。此时不构建应用。合并发布 PR 后，Windows 作业先执行 `qegg verify`，通过后才构建安装包、创建版本标签并发布 GitHub Release。
 
 **发布范围（临时）**　仅发布 Windows x64 NSIS 安装包和 SHA-256 校验和。所有包都关闭了注册表发布。
 
-修改发布工作流时，先编辑 `.quailegg.toml`，再运行 `qegg --lang en init --no-input --force --no-add-packages --qegg-version v0.15.0` 重新生成工作流。
+发布工作流 [qegg-release.yml](.github/workflows/qegg-release.yml) 由仓库维护。其余三个工作流由 QuailEgg 生成，详见[发布工作流维护](docs/development.md#发布工作流维护)。
 
 [桌面构建与安装测试](cmd/qhdesktop/README.md) · [回归测试](docs/development.md) · [架构概览](docs/architecture.md)

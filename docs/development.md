@@ -62,6 +62,24 @@ go test -count=1 -v -timeout 15m -run '^Test(AgentContinuation|DesktopInteractio
 
 [桌面构建](../cmd/qhdesktop/README.md) · [隔离桌面测试](../tests/native-live/README.md) · [QuailEgg 发布流程](../README.md#验证和发布)
 
+## 发布工作流维护
+
+推送到 `main` 时，只有命中 [qegg-release.yml](../.github/workflows/qegg-release.yml) 中 `paths` 的改动会触发发布流程。也可在 Actions 中选择 `main` 手动运行 **QuailEgg Release**。两种入口都在 Ubuntu 上执行 `qegg check`，再按 `qegg plan --json` 的 `phase` 分流。
+
+| 阶段 | 操作 |
+| --- | --- |
+| `none` | 无待发布内容，结束运行。 |
+| `version` | 执行 `qegg release --yes --skip-verify`，创建或更新发布 PR。跳过应用依赖安装、构建和测试。 |
+| `publish` | 在 Windows 上检出合入 `.quailegg/release.json` 的提交，安装依赖并执行 `qegg verify`。通过后准备 NSIS，执行 `qegg release --yes`，构建并发布 Windows x64 安装包和 SHA-256 校验文件。 |
+
+QuailEgg v0.15.0 只在准备版本时自动执行 `[verify]`，因此发布作业显式运行验证。验证失败会阻止打标签和发布。合并前需要完整检查时，可在本地运行 `qegg verify`。
+
+在 [`.quailegg.toml`](../.quailegg.toml) 中维护验证命令和安装包配置。`[release.workflow]` 使用 `mode = "external"`，直接编辑 `qegg-release.yml`。以下命令重新生成 PR 检查、PR 评论和状态工作流，保留发布工作流。升级 QuailEgg 时同步更新命令和发布工作流中的 `QEGG_CLI_VERSION`。
+
+```powershell
+qegg --lang en init --no-input --force --no-hook --no-add-packages --qegg-version v0.15.0
+```
+
 ## 启动追踪
 
 需要定位启动耗时时，启动前设置 `QH_STARTUP_TRACE=1`。仅提取标记行的事件、相对耗时和计数，避免保存启动地址、令牌或原始日志。分别记录窗口可见、输入可用和实际交互，区分首屏、主动翻页与完整历史。
