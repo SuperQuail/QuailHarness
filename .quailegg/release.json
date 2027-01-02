@@ -1,9 +1,9 @@
 {
   "schema_version": 2,
-  "version": "0.1.0",
-  "created_at": "2027-01-02T00:29:23.4069627Z",
+  "version": "0.2.0",
+  "created_at": "2027-01-02T10:45:45.207419Z",
   "mode": "pr",
-  "fingerprint": "sha256:69e047fa16e4059eff1dfbba53524cc011943f0865bd412d9e71f8f7e649842c",
+  "fingerprint": "sha256:08ddd13c62d755e9c3bce66fea368fa1141937cadabf262751ba9f9f37a85931",
   "repo": {
     "host": "github.com",
     "owner": "SuperQuail",
@@ -17,54 +17,55 @@
       "npm run test:ui"
     ],
     "skipped": false,
-    "at": "2027-01-02T00:29:23.4069627Z"
+    "at": "2027-01-02T10:45:45.207419Z"
   },
   "packages": [
     {
       "name": "go@github.com/superquail/quailharness",
       "path": ".",
       "resolver": "go",
-      "current": "0.0.0",
-      "next": "0.1.0",
+      "current": "0.1.0",
+      "next": "0.2.0",
       "bump": "minor",
-      "tag": "v0.1.0",
+      "tag": "v0.2.0",
       "publish": false
     },
     {
       "name": "npm@quail/ui",
       "path": "packages/ui",
       "resolver": "npm",
-      "current": "0.0.0",
-      "next": "0.1.0",
+      "current": "0.1.0",
+      "next": "0.2.0",
       "bump": "minor",
-      "tag": "v0.1.0",
+      "tag": "v0.2.0",
       "publish": false
     },
     {
       "name": "npm@quail-harness-desktop",
       "path": ".",
       "resolver": "npm",
-      "current": "0.0.0",
-      "next": "0.1.0",
+      "current": "0.1.0",
+      "next": "0.2.0",
       "bump": "minor",
-      "tag": "v0.1.0",
+      "tag": "v0.2.0",
       "publish": false
     },
     {
       "name": "npm@quail/playground",
       "path": "apps/playground",
       "resolver": "npm",
-      "current": "0.0.0",
-      "next": "0.1.0",
+      "current": "0.1.0",
+      "next": "0.2.0",
       "bump": "minor",
-      "tag": "v0.1.0",
+      "tag": "v0.2.0",
       "publish": false
     }
   ],
   "releases": [
     {
-      "version": "0.1.0",
-      "tag": "v0.1.0",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "previous_tag": "v0.1.0",
       "packages": [
         "go@github.com/superquail/quailharness",
         "npm@quail-harness-desktop",
@@ -75,16 +76,68 @@
   ],
   "changes": [
     {
-      "file": ".changes/initial-commit.md",
+      "file": ".changes/approval-context-evidence.md",
       "type": "feat",
-      "scope": "project",
+      "scope": "approval",
       "bump": "minor",
       "packages": [
         "npm@quail-harness-desktop"
       ],
-      "body": "Manage multiple projects and agent sessions in the Windows desktop app, choose models, and connect to remote projects over SSH. The installer includes Linux x64 and ARM64 runners. You can approve remote installation and updates or manage the runner yourself.",
-      "commit": "d8551214997e9b934c3741bcbd85633804d6ab46",
-      "commit_url": "https://github.com/SuperQuail/QuailHarness/commit/d8551214997e9b934c3741bcbd85633804d6ab46",
+      "body": "Carry user instructions and verified progress across failed turns while keeping stopped tasks separate from active permissions. Automatic reviews use redacted script excerpts and bounded evidence requests to assess local builds and tests.",
+      "commit": "5e2b42a7ac501b79e10cbb887d2b3f6bebe4f879",
+      "commit_url": "https://github.com/SuperQuail/QuailHarness/commit/5e2b42a7ac501b79e10cbb887d2b3f6bebe4f879",
+      "author": "Wsrsq"
+    },
+    {
+      "file": ".changes/desktop-role-prompts.md",
+      "type": "fix",
+      "scope": "build",
+      "bump": "patch",
+      "packages": [
+        "npm@quail-harness-desktop"
+      ],
+      "body": "Include the shared role prompts in the isolated Windows desktop build so the installer can be built from a clean checkout.",
+      "commit": "cd82fcd3cfdf725f3e2f0b2841c3fe059eaa4f9f",
+      "commit_url": "https://github.com/SuperQuail/QuailHarness/commit/cd82fcd3cfdf725f3e2f0b2841c3fe059eaa4f9f",
+      "author": "Wsrsq"
+    },
+    {
+      "file": ".changes/prompt-engineering-overhaul.md",
+      "type": "feat",
+      "scope": "prompt",
+      "bump": "minor",
+      "packages": [
+        "npm@quail-harness-desktop"
+      ],
+      "body": "Improve system prompt grounding, prefix-cache tool ordering, workspace AGENTS.md instructions, deferred tool discovery, structured JSON parsing resilience, tool error diagnostics, and compaction transcript encoding.",
+      "commit": "0de0414fda993564877c66caf59b2d235c6e94d2",
+      "commit_url": "https://github.com/SuperQuail/QuailHarness/commit/0de0414fda993564877c66caf59b2d235c6e94d2",
+      "author": "Wsrsq"
+    },
+    {
+      "file": ".changes/remove-project-clone.md",
+      "type": "refactor",
+      "scope": "workbench",
+      "bump": "minor",
+      "packages": [
+        "npm@quail-harness-desktop"
+      ],
+      "body": "Removed built-in Git cloning from the workbench. Open an existing local folder or connect to a project over SSH.",
+      "commit": "650c1c703e3a0f121809184c8511ee9cfff2b98b",
+      "commit_url": "https://github.com/SuperQuail/QuailHarness/commit/650c1c703e3a0f121809184c8511ee9cfff2b98b",
+      "author": "Wsrsq"
+    },
+    {
+      "file": ".changes/task-aware-approval.md",
+      "type": "feat",
+      "scope": "approval",
+      "bump": "minor",
+      "packages": [
+        "npm@quail-harness-desktop"
+      ],
+      "body": "Automatically approve verified local queries and output from reviewed jobs in the same task. Reviews now use task instructions, scoped script evidence and previous confirmations to reduce repeated prompts while keeping execution approvals single-use.",
+      "commit": "7c004e950d0960bfbd36e3a843c776fbbd0ac968",
+      "commit_url": "https://github.com/SuperQuail/QuailHarness/commit/7c004e950d0960bfbd36e3a843c776fbbd0ac968",
       "author": "Wsrsq"
     }
   ],
