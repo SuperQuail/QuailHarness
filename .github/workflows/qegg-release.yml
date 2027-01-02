@@ -102,6 +102,18 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - run: node --test tests/release-notes.mjs
+      - name: Prepare notes for the pending release
+        id: notes
+        run: |
+          # Recheck the pinned checkout. A rerun may already have its tag.
+          $plan = qegg plan --json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $plan.phase -ne 'publish' -or !$plan.tag) {
+            throw 'Expected a pending shared release in the pinned checkout'
+          }
+          node scripts/release-notes.mjs $plan.tag > "$env:RUNNER_TEMP/release-notes.md"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "tag=$($plan.tag)" >> $env:GITHUB_OUTPUT
       - run: npm ci --no-audit --no-fund
       - run: go mod download
       # QuailEgg v0.15.0 only invokes [verify] automatically in the version phase.
@@ -115,3 +127,13 @@ jobs:
         run: qegg release --yes
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - name: Apply GitHub release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.notes.outputs.tag }}
+          RELEASE_SOURCE: ${{ needs.prepare.outputs.source }}
+        run: |
+          if ((git rev-parse --verify "refs/tags/$env:RELEASE_TAG^{commit}") -ne $env:RELEASE_SOURCE) {
+            throw "Tag $env:RELEASE_TAG does not point to the pinned release commit"
+          }
+          gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --notes-file "$env:RUNNER_TEMP/release-notes.md"
