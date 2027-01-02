@@ -16,13 +16,18 @@ import (
 
 func TestRollbackStrictFiles(t *testing.T) {
 	for _, bad := range []string{`{}`, `{"files":[]}`, `{"files":[{"path":"a","content":null}]}`, `{"files":[{"path":"a","delete":true}]}`, `{"files":[{"path":"a","content":"","delete":false}]}`, `{"files":[{"path":"a","content":"x","content":"y"}]}`, `{"files":[{"path":"a","content":"x"},{"path":"a","content":"y"}]}`, `{"files":[{"path":"b","content":"x"}]}`, `{"files":[{"path":"a","content":"x"}]} {}`, `{"files":[{"path":"a","content":"\u0000"}]}`, `{"files":[{"path":"a","content":"` + strings.Repeat("x", rollbackFileLimit+1) + `"}]}`} {
-		if _, err := parseRollbackFiles(bad, map[string]bool{"a": false}); err == nil {
-			t.Fatalf("accepted malformed output (%d bytes)", len(bad))
+		for _, s := range []string{bad, "```json\n" + bad + "\n```"} {
+			if _, err := parseRollbackFiles(s, map[string]bool{"a": false}); err == nil {
+				t.Fatalf("accepted malformed output (%d bytes)", len(s))
+			}
 		}
 	}
-	got, err := parseRollbackFiles(`{"files":[{"path":"a","content":""},{"delete":true,"path":"b"}]}`, map[string]bool{"a": false, "b": true})
-	if err != nil || got["a"] == nil || got["b"] != nil {
-		t.Fatal(got, err)
+	const doc = `{"files":[{"path":"a","content":""},{"delete":true,"path":"b"}]}`
+	for _, s := range []string{doc, "```json\n" + doc + "\n```"} {
+		got, err := parseRollbackFiles(s, map[string]bool{"a": false, "b": true})
+		if err != nil || got["a"] == nil || got["b"] != nil {
+			t.Fatal(got, err)
+		}
 	}
 }
 

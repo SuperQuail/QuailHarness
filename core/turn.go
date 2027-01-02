@@ -272,22 +272,27 @@ func (a *Agent) runCheckpoint(ctx context.Context, cp Checkpoint, save SaveCheck
 		}
 		ProjectFileMessages(cp.Messages)
 	}
-	loaded := make(map[ToolRef]bool)
+	// Rebuild the default prefix on resume, then keep valid selections in
+	// admission order. A newly loaded tool never shifts an existing schema.
+	defs := make(map[ToolRef]ToolDef, len(a.defs))
+	previous := cp.Loaded
+	cp.Loaded = nil
 	for _, d := range a.defs {
-		if DefaultTool(d.Ref.Name) || slices.Contains(cp.Loaded, d.Ref) {
-			loaded[d.Ref] = true
+		defs[d.Ref] = d
+		if DefaultTool(d.Ref.Name) {
+			cp.Loaded = append(cp.Loaded, d.Ref)
+		}
+	}
+	slices.SortFunc(cp.Loaded, func(a, b ToolRef) int { return strings.Compare(a.Name, b.Name) })
+	for _, ref := range previous {
+		if _, ok := defs[ref]; ok && !DefaultTool(ref.Name) && !slices.Contains(cp.Loaded, ref) {
+			cp.Loaded = append(cp.Loaded, ref)
 		}
 	}
 	persist := func(inFlight bool) error {
 		cp.InFlight = inFlight
 		if save == nil {
 			return nil
-		}
-		cp.Loaded = cp.Loaded[:0]
-		for _, d := range a.defs {
-			if loaded[d.Ref] {
-				cp.Loaded = append(cp.Loaded, d.Ref)
-			}
 		}
 		snap, err := cp.clone()
 		if err != nil {
@@ -320,11 +325,9 @@ func (a *Agent) runCheckpoint(ctx context.Context, cp Checkpoint, save SaveCheck
 		}
 		req := Request{Messages: cp.Messages}.WithProtocol(cp.Protocol)
 		var names []string
-		for _, def := range a.defs {
-			if loaded[def.Ref] {
-				names = append(names, def.Ref.Name)
-				req.Tools = append(req.Tools, ModelTool(def))
-			}
+		for _, ref := range cp.Loaded {
+			names = append(names, ref.Name)
+			req.Tools = append(req.Tools, ModelTool(defs[ref]))
 		}
 		if cp.Pending == nil {
 			if a.cfg.Prompt != nil {
@@ -468,16 +471,11 @@ func (a *Agent) runCheckpoint(ctx context.Context, cp Checkpoint, save SaveCheck
 			if i < len(cp.Outputs) || cp.Plan.Feedback != nil && cp.Plan.Feedback[i].CallID != "" {
 				continue
 			}
-			if !loaded[c.Tool] {
+			if !slices.Contains(cp.Loaded, c.Tool) {
 				return TurnResult{}, ErrDenied
 			}
-			for _, def := range a.defs {
-				if def.Ref == c.Tool {
-					if err := ValidateToolArgs(def, c.Args); err != nil {
-						return TurnResult{}, err
-					}
-					break
-				}
+			if err := ValidateToolArgs(defs[c.Tool], c.Args); err != nil {
+				return TurnResult{}, err
 			}
 		}
 		for len(cp.Outputs) < len(reply.Calls) {
@@ -488,7 +486,7 @@ func (a *Agent) runCheckpoint(ctx context.Context, cp Checkpoint, save SaveCheck
 			if rejected.CallID != "" {
 				cp.Outputs = append(cp.Outputs, rejected)
 			} else {
-				outputs, err := a.nextToolGroup(ctx, cp.Plan, group, loaded, func() error { return persist(true) })
+				outputs, err := a.nextToolGroup(ctx, cp.Plan, group, &cp.Loaded, func() error { return persist(true) })
 				if err != nil {
 					return TurnResult{}, err
 				}

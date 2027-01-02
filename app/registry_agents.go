@@ -77,7 +77,7 @@ func registerAgents(c appCatalog) {
 		"packet_ref": describe(str, "Authorized artifact with state, evidence and next steps.")}, "target", "task_version", "packet_ref"), core.ToolRules{})
 	c.add("agent_progress", run, managed, false, "Send a progress update to your direct parent and continue working.", object(fields{
 		"text": describe(str, "Progress, findings or questions for the parent.")}, "text"), core.ToolRules{})
-	c.add("agent_result", run, managed, true, "Report to the parent after accounting for delegated work. Call alone as your last action.", object(fields{
+	c.add("agent_result", run, managed, false, "Report to the parent after accounting for delegated work. Call alone as your last action.", object(fields{
 		"summary":   describe(str, "Conclusion or outcome."),
 		"evidence":  describe(list, "Verifiable findings with sources."),
 		"artifacts": describe(list, "References to your outputs."), "changes": describe(list, "Changes made."),

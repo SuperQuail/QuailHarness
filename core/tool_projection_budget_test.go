@@ -386,9 +386,9 @@ func TestToolProjectionFileHistoryAndCompaction(t *testing.T) {
 			if err != nil || len(plan.Chunks) != 1 || plan.Mark.Digest != digest(original) || !bytes.Equal(original, raw(messages)) {
 				t.Fatal("compaction changed the original receipt or its digest", err)
 			}
-			var input struct{ Conversation string }
-			if json.Unmarshal([]byte(plan.Request().Messages[0].Text), &input) != nil || strings.Contains(input.Conversation, revision(data)) ||
-				!strings.Contains(input.Conversation, transcriptEntry(shown, 2)) || !strings.Contains(input.Conversation, transcriptEntry(messages[1], 1)) {
+			input := plan.Request().Messages[0].Text
+			if !strings.HasPrefix(input, "<conversation_jsonl>\n") || !strings.HasSuffix(input, "\n</conversation_jsonl>") || strings.Contains(input, revision(data)) ||
+				!strings.Contains(input, string(raw(transcriptEntry(shown, 2)))) || !strings.Contains(input, string(raw(transcriptEntry(messages[1], 1)))) {
 				t.Fatal("standalone compaction sent a different file page or changed the proposal")
 			}
 		})

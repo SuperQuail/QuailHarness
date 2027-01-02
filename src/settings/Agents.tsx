@@ -239,14 +239,6 @@ export function Agents({ prefs, update, models, requestedId }: Props) {
                   onValueChange={(limit) => change({ limit: limit as Agent['limit'] })}
                 />
               </Field>
-              <Field label="Skills" htmlFor="skills">
-                <Input
-                  id="skills"
-                  placeholder="用逗号分隔"
-                  value={draft.skills}
-                  onChange={(e) => change({ skills: e.target.value })}
-                />
-              </Field>
               <p className="col-span-full text-xs text-muted">
                 默认可使用会话允许的所有工具。子 Agent 权限不能超出会话权限。
               </p>

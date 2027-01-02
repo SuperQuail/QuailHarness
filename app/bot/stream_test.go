@@ -46,6 +46,97 @@ func TestChatPreviewByteBoundaries(t *testing.T) {
 	}
 }
 
+func TestInteractiveInvestigationRouting(t *testing.T) {
+	cfg, engines, targets := fixture(t, nil)
+	targets[2].Name, targets[2].Actions = "RestrictedSSH", []string{"view"}
+	cases := map[string]struct {
+		workspace, task    string
+		dispatch, chatOnly bool
+	}{
+		"让后端排查为什么超时？": {"api", "排查为什么超时？", true, false},
+		"只在前端查一下按钮":   {"web", "查一下按钮", true, false},
+		"让前端不要修按钮":    {"web", "修按钮", false, false},
+		"前端如何修按钮":     {"web", "修按钮", false, false},
+		"让前端修按钮，只查原因": {"web", "修按钮", false, false},
+		"检查这个问题":      {chatOnly: true},
+		"前端是什么？":      {chatOnly: true},
+	}
+	cfg.Model = decisionModel(func(_ context.Context, req core.Request, emit func(core.Delta) error) (core.Reply, error) {
+		input := req.Messages[len(req.Messages)-1].Text
+		tc := cases[input]
+		prompt := req.Instructions[0].Content
+		if strings.Contains(prompt, "Authorized catalog") == tc.chatOnly || strings.Contains(prompt, targets[2].Name) || strings.Contains(prompt, fmt.Sprintf("%q", targets[0].Root)) {
+			t.Errorf("%q: unexpected catalog", input)
+		}
+		packet := `{"action":"chat","answer":"ok"}`
+		if !tc.chatOnly {
+			packet = fmt.Sprintf(`{"action":"dispatch","jobs":[{"workspace_id":%q,"text":%q}]}`, tc.workspace, tc.task)
+		}
+		packet = "```json\n" + packet + "\n```"
+		if err := emit(core.Delta{Kind: "text", Text: packet}); err != nil {
+			return core.Reply{}, err
+		}
+		return core.Reply{Text: packet}, nil
+	})
+	s := openTest(t, cfg)
+	for input, tc := range cases {
+		got, err := s.Interact(t.Context(), Request{Key: input, Text: input}, ignorePreview)
+		if err != nil || tc.dispatch && len(got.Items) != 1 || !tc.dispatch && len(got.Items) != 0 {
+			t.Fatalf("%q: %+v, %v", input, got, err)
+		}
+		if tc.dispatch {
+			it := got.Items[0]
+			if it.WorkspaceID != tc.workspace || it.Title != tc.task || it.RunID == "" {
+				t.Fatal("incorrect dispatch", it)
+			}
+			wait(t, engines[it.WorkspaceID], it)
+		}
+	}
+}
+
+func TestValidateDispatchRestrictions(t *testing.T) {
+	targets := []Target{{ID: "web", Name: "前端"}, {ID: "api", Name: "后端"}}
+	for _, tc := range []struct {
+		input, task string
+		allow       bool
+	}{
+		{"仅在前端查一下按钮", "查一下按钮", true},
+		{"针对未登录用户让前端修按钮", "修按钮", true},
+		{"无网环境下让前端修按钮", "修按钮", true},
+		{"让前端分析为什么超时？", "分析为什么超时？", true},
+		{"让前端排查为什么不能登录？", "排查为什么不能登录", true},
+		{"让前端检查离线状态不要改代码", "检查离线状态不要改代码", true},
+		{"web investigate why this fails?", "investigate why this fails?", true},
+		{"让前端不要修按钮", "不要修按钮", false},
+		{"禁止前端修按钮", "修按钮", false},
+		{"别让前端修按钮", "修按钮", false},
+		{"不要在前端修按钮", "修按钮", false},
+		{"不许前端修按钮", "修按钮", false},
+		{"让前端只修按钮", "修按钮", false},
+		{"让前端修按钮。只查原因", "修按钮", false},
+		{"前端如何排查超时？", "排查超时？", false},
+		{"让后端排查问题。前端如何修按钮？", "修按钮？", false},
+		{"让前端排查为什么超时？", "为什么超时？", false},
+	} {
+		_, jobs, err := validateJobs(tc.input, []job{{"web", tc.task}}, targets)
+		if err != nil || (len(jobs) == 1) != tc.allow {
+			t.Errorf("%q: jobs=%+v, err=%v", tc.input, jobs, err)
+		}
+	}
+}
+
+func TestFencedDecisionRemainsStrict(t *testing.T) {
+	for _, doc := range []string{
+		`{"action":"chat","action":"status","answer":"text"}`,
+		`{"action":"chat","answer":"text"} {}`,
+		`{"action":"chat","answer":"text"} trailing`,
+	} {
+		if _, ok := decodeDecision(core.Reply{Text: "```json\n" + doc + "\n```"}); ok {
+			t.Fatal("accepted malformed fenced decision", doc)
+		}
+	}
+}
+
 func TestStreamDecisionIsolation(t *testing.T) {
 	cfg, engines, targets := fixture(t, nil)
 	targets[1].Actions = []string{"view"}

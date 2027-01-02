@@ -44,7 +44,7 @@ func (q request) permitted(m hello) error {
 	switch q.Method {
 	case "root":
 		return nil
-	case "file-search":
+	case "file-search", "project-instructions":
 		if q.TC == nil || q.TC.Root != m.Root || q.TC.Workspace != q.Ref || q.TC.Mode != core.ReadOnly || q.Escalated {
 			return core.ErrDenied
 		}

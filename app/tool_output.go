@@ -13,6 +13,9 @@ import (
 // error string must never be a model-facing reason or suggestion.
 func fileReceiptFeedback(call core.ProposedCall, result core.ToolResult) (core.ToolOutput, bool) {
 	if result.Failure.Code == "denied" {
+		if call.Tool.Name == "apply_patch" && result.Failure.ReasonCode == "unsupported_patch_op" {
+			return core.FileToolFeedback(call, &core.FileToolError{Cause: core.ErrDenied, Code: result.Failure.ReasonCode})
+		}
 		return core.FileToolFeedback(call, core.ErrDenied)
 	}
 	var stored struct {

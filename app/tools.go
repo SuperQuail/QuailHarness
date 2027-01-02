@@ -62,6 +62,7 @@ func (e *Engine) available(ctx context.Context, t taskRow, all bool, m core.Lang
 		return nil, err
 	}
 	var out []core.ToolDef
+	loaded := make(map[core.ToolRef]core.ToolDef, len(t.Loaded))
 	var lookup mcpLookup
 	for _, ref := range t.Tools {
 		name := ref.Name
@@ -126,7 +127,18 @@ func (e *Engine) available(ctx context.Context, t taskRow, all bool, m core.Lang
 			}
 			d = effective
 		}
-		out = append(out, core.ModelTool(d))
+		if !all && e.needsLoad(ref) {
+			loaded[ref] = core.ModelTool(d)
+		} else {
+			out = append(out, core.ModelTool(d))
+		}
+	}
+	slices.SortStableFunc(out, func(a, b core.ToolDef) int { return strings.Compare(a.Ref.Name, b.Ref.Name) })
+	for _, ref := range t.Loaded {
+		if d, ok := loaded[ref]; ok {
+			out = append(out, d)
+			delete(loaded, ref)
+		}
 	}
 	return out, nil
 }
@@ -487,7 +499,7 @@ func publicReasonNext(code string) string {
 	case "child_terminal":
 		return "The child has finished and cannot accept messages. Use its delivered report; spawn a new instance for new work."
 	case "child_not_running":
-		return "The child cannot accept messages. Check agent_list for the current state."
+		return "The child cannot accept messages. Load agent_list via tool_search or inspect delivered reports to check child state."
 	case "limit":
 		return "The child reached a task limit. Review its progress and the applicable limits."
 	}

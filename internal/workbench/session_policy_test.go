@@ -122,7 +122,7 @@ func TestPolicySessionRequests(t *testing.T) {
 	r := <-child
 	found := false
 	for _, block := range r.Instructions {
-		found = found || block.Content == "保留原文"
+		found = found || block.ID == "core.inline" && block.Content == "<role_instructions>\n保留原文\n</role_instructions>"
 	}
 	if !found || len(r.Tools) != 0 || len(r.Messages) != 1 {
 		t.Fatal(r)
@@ -161,9 +161,9 @@ func TestPolicyLimitsAndDemo(t *testing.T) {
 			if i == 0 {
 				want = mode
 			}
-			wantTools := toolset.ReadOnly().With(toolset.ResultRead, toolset.ChildReport)
+			wantTools := toolset.ReadOnly().With(toolset.ResultRead, toolset.Discovery, toolset.ChildReport)
 			if want == core.WorkspaceWrite {
-				wantTools = toolset.Coding().With(toolset.Jobs, toolset.ResultRead, toolset.ChildReport)
+				wantTools = toolset.Coding().With(toolset.Jobs, toolset.ResultRead, toolset.Discovery, toolset.FileOps, toolset.ChildReport)
 			}
 			if d.Mode != want || d.ModelID != "" || !slices.Equal(d.Toolset.Names(), wantTools.Names()) || strings.ContainsAny(d.When+d.Prompt, "，。") {
 				t.Fatal(d)
@@ -173,7 +173,7 @@ func TestPolicyLimitsAndDemo(t *testing.T) {
 	h.mode = core.WorkspaceWrite
 	savePolicy(t, h, func(d *settings.Document) { d.Preferences.Permission = settings.PermissionReadOnly })
 	cfg, err := h.sessionDefaults(ctx, "workspace")
-	if err != nil || !slices.Equal(cfg.Toolset.Names(), toolset.ReadOnly().With(toolset.ResultRead, toolset.Delegation, toolset.ChildReport, toolset.Todo).Names()) || cfg.Delegates[0].Mode != core.ReadOnly {
+	if err != nil || !slices.Equal(cfg.Toolset.Names(), toolset.ReadOnly().With(toolset.ResultRead, toolset.Discovery, toolset.Delegation, toolset.ChildReport, toolset.Todo, toolset.Questions).Names()) || cfg.Delegates[0].Mode != core.ReadOnly {
 		t.Fatal(cfg, err)
 	}
 	h.demo, h.fallback, h.fallbackID = true, offline{}, "host"

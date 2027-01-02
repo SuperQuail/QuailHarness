@@ -19,7 +19,7 @@ func decodeDecision(reply core.Reply) (decision, bool) {
 	if len(reply.Calls) != 0 || reply.StopReason != "" && reply.StopReason != "stop" || !validUnicode(reply.Text) {
 		return d, false
 	}
-	dec := json.NewDecoder(strings.NewReader(reply.Text))
+	dec := json.NewDecoder(strings.NewReader(core.UnwrapJSONBlock(reply.Text)))
 	take := func(want any) bool { v, err := dec.Token(); return err == nil && v == want }
 	readString := func(dst *string) bool {
 		v, err := dec.Token()

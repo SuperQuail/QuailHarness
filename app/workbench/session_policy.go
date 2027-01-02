@@ -2,12 +2,28 @@ package workbench
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
 	"fmt"
 
 	"github.com/superquail/quailharness/app"
 	"github.com/superquail/quailharness/app/toolset"
 	"github.com/superquail/quailharness/core"
 )
+
+//go:embed role_prompts.json
+var rolePromptJSON []byte
+
+var rolePrompts = func() map[string]string {
+	var prompts map[string]string
+	if err := json.Unmarshal(rolePromptJSON, &prompts); err != nil {
+		panic(err)
+	}
+	return prompts
+}()
+
+// BuiltinRolePrompt shares the desktop editor's defaults with session admission.
+func BuiltinRolePrompt(id string) string { return rolePrompts[id] }
 
 const (
 	ReferenceFresh   = "从零会话"
@@ -49,7 +65,7 @@ func (p SessionPolicy) EngineConfig() app.Config {
 	id, _, _ := p.fallback()
 	return app.Config{
 		ModelID: id, Models: p, SessionPolicy: p,
-		Mode: p.Ceiling, Toolset: ProjectTools(p.Ceiling).With(toolset.Delegation, toolset.ChildReport, toolset.Todo),
+		Mode: p.Ceiling, Toolset: historyTools(p.Ceiling).With(toolset.Delegation, toolset.ChildReport, toolset.Todo, toolset.Questions),
 	}
 }
 
@@ -92,9 +108,18 @@ func (m *Manager) ChangeSession(ctx context.Context, e *app.Engine, q app.Sessio
 func ProjectTools(mode core.AccessMode) toolset.Set {
 	switch mode {
 	case core.WorkspaceWrite, core.AutoApprove, core.FullAccess:
-		return toolset.Coding().With(toolset.Jobs, toolset.ResultRead)
+		return toolset.Coding().With(toolset.Jobs, toolset.ResultRead, toolset.FileOps, toolset.Discovery)
 	}
-	return toolset.ReadOnly().With(toolset.ResultRead)
+	return toolset.ReadOnly().With(toolset.ResultRead, toolset.Discovery)
+}
+
+func historyTools(mode core.AccessMode) toolset.Set {
+	tools := ProjectTools(mode).With(toolset.MemoryRead)
+	switch mode {
+	case core.WorkspaceWrite, core.AutoApprove, core.FullAccess:
+		return tools.With(toolset.MemoryWrite)
+	}
+	return tools
 }
 
 func (p SessionPolicy) ceiling(s SessionSettings) core.AccessMode {
@@ -243,8 +268,11 @@ func (p SessionPolicy) SelectSession(ctx context.Context, in app.SessionIntent) 
 	// role list or read credentials for a newly configured child in this path.
 	if q.RunID == "" && cfg.ReferenceMode != ReferenceFresh && out.Tools {
 		cfg.Toolset = ProjectTools(cfg.Mode)
+		if cfg.ReferenceMode == ReferenceHistory {
+			cfg.Toolset = historyTools(cfg.Mode)
+		}
 		if in.BotWorkspaceID == "" && in.Scope != "" && (w.ID == "" || w.ID == in.Scope) {
-			cfg.Toolset = cfg.Toolset.With(toolset.Todo)
+			cfg.Toolset = cfg.Toolset.With(toolset.Todo, toolset.Questions)
 		}
 		cfg.Delegates, out.UnavailableRoles = p.delegates(ctx, s, models, cfg)
 		if len(cfg.Delegates) != 0 {
@@ -316,11 +344,11 @@ func (role SessionRole) delegate() app.Delegate {
 	var builtin app.Delegate
 	switch role.ID {
 	case "dev":
-		builtin = app.Delegate{Name: "developer", When: "Implement and verify changes.", Prompt: "Work within the authorized workspace. Report changes and checks actually performed."}
+		builtin = app.Delegate{Name: "developer", When: "Implement and verify changes."}
 	case "review":
-		builtin = app.Delegate{Name: "code-review", When: "Review changes for regressions.", Prompt: "Review the current diff. List findings by severity with file locations and reproduction steps."}
+		builtin = app.Delegate{Name: "code-review", When: "Review changes for regressions."}
 	case "research":
-		builtin = app.Delegate{Name: "research", When: "Research and verify sources.", Prompt: "Identify primary sources, cite them and flag unverified conclusions."}
+		builtin = app.Delegate{Name: "research", When: "Research and verify sources."}
 	}
 	if d.Name == "" {
 		d.Name = builtin.Name
@@ -329,7 +357,7 @@ func (role SessionRole) delegate() app.Delegate {
 		d.When = builtin.When
 	}
 	if d.Prompt == "" {
-		d.Prompt = builtin.Prompt
+		d.Prompt = BuiltinRolePrompt(role.ID)
 	}
 	if d.When == "" {
 		d.When = "Handle tasks assigned to this role."

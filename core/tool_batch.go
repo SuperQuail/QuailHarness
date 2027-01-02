@@ -25,6 +25,55 @@ func (e *argumentError) Unwrap() error { return e.cause }
 
 var argumentField = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,31}$`)
 
+// Diagnose known combinations against the offered schema. In particular, a
+// runner may supply a default shell or omit escalation and job controls.
+func argumentFormHint(schema *jsonschema.Schema, args map[string]any) string {
+	has := func(key string) bool { _, ok := args[key]; return ok }
+	if slices.Contains(schema.DependentRequired["sandbox_permissions"], "justification") && has("sandbox_permissions") != has("justification") {
+		return "Supply sandbox_permissions and justification together, or omit both."
+	}
+	if schema.If != nil && schema.Then != nil && slices.Contains(schema.If.Required, "sandbox_permissions") && has("sandbox_permissions") &&
+		(args["background"] == true || args["tty"] == true) {
+		return "Omit background and tty when requesting sandbox_permissions."
+	}
+	if len(schema.OneOf) != 2 || schema.OneOf[0] == nil || schema.OneOf[1] == nil {
+		return ""
+	}
+	a, b := schema.OneOf[0].Required, schema.OneOf[1].Required
+	switch {
+	case slices.Equal(a, []string{"argv"}) && slices.Contains(b, "command"):
+		argv, _ := args["argv"].([]any)
+		command, _ := args["command"].(string)
+		switch {
+		case has("argv") == has("command"):
+			return "Supply exactly one of argv or command."
+		case has("argv") && len(argv) == 0:
+			return "Supply a nonempty argv array with the executable in argv[0]."
+		case has("command") && strings.TrimSpace(command) == "":
+			return "Supply a nonblank command string or use argv for a direct executable."
+		case has("command") && !has("shell") && slices.Contains(b, "shell"):
+			return "Supply shell with command, or use argv for a direct executable."
+		case has("command") && args["shell"] == "none":
+			return "Choose a script shell for command, or use argv without shell."
+		case has("argv") && has("shell") && args["shell"] != "none":
+			return "Omit shell when using argv."
+		}
+	case slices.Equal(a, []string{"path"}) && slices.Equal(b, []string{"name", "text"}):
+		if has("path") == has("name") || has("name") != has("text") {
+			return "Supply either path alone or both name and text."
+		}
+	case slices.Equal(a, []string{"query"}) && slices.Equal(b, []string{"select"}):
+		if has("query") == has("select") {
+			return "Supply exactly one of query or select."
+		}
+	case slices.Equal(a, []string{"patch_ref"}) && slices.Equal(b, []string{"patch"}):
+		if has("patch") == has("patch_ref") {
+			return "Supply exactly one of patch or patch_ref."
+		}
+	}
+	return ""
+}
+
 func schemaArgumentError(cause error, schema *jsonschema.Schema, args map[string]any) *argumentError {
 	const fallback = "Check the field names, required fields, types and constraints in the tool schema."
 	bad := &argumentError{cause: cause, hint: fallback, code: "invalid_value"}
@@ -46,6 +95,12 @@ func schemaArgumentError(cause error, schema *jsonschema.Schema, args map[string
 					unlisted = append(unlisted, name)
 				}
 			}
+		}
+	}
+	if len(missing) == 0 && bad.code != "unknown_field" {
+		if hint := argumentFormHint(schema, args); hint != "" {
+			bad.hint = hint
+			return bad
 		}
 	}
 	for name, property := range schema.Properties {
@@ -121,7 +176,9 @@ func checkToolBatch(defs []ToolDef, calls []ProposedCall, prepare bool) ([]Propo
 			builtin = builtin && spec.def.Ref == call.Tool
 			if independent {
 				kind, _ := schedulingTargets(call)
-				independent = builtin && kind == "read" && bytes.Equal(spec.def.Schema, def.Schema)
+				// Accept only the canonical full or projected built-in read.
+				independent = builtin && kind == "read" && (bytes.Equal(spec.def.Schema, def.Schema) ||
+					bytes.Equal(ModelTool(spec.def).Schema, def.Schema))
 			}
 			bad, _ := err.(*argumentError)
 			var args json.RawMessage

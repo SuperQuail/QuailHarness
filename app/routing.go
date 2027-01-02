@@ -22,7 +22,7 @@ func parseChildReport(b []byte) ChildReport {
 		}
 		Questions []string `json:"open_questions"`
 	}
-	if err := decode(b, &x); err != nil {
+	if err := core.UnmarshalJSONBlock(string(b), &x); err != nil {
 		return ChildReport{}
 	}
 	report := x.ChildReport

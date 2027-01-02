@@ -13,7 +13,7 @@ type batchRunner interface {
 
 // nextToolGroup consumes a nonempty prefix. Only the owner of the turn
 // mutates its checkpoint; a worker owns exactly one output and error slot.
-func (a *Agent) nextToolGroup(ctx context.Context, plan *ToolPlan, pending []ProposedCall, loaded map[ToolRef]bool, markInFlight func() error) ([]ToolOutput, error) {
+func (a *Agent) nextToolGroup(ctx context.Context, plan *ToolPlan, pending []ProposedCall, loaded *[]ToolRef, markInFlight func() error) ([]ToolOutput, error) {
 	n := 1
 	runner, ok := a.cfg.Runner.(batchRunner)
 	if ok && len(pending) > 1 {

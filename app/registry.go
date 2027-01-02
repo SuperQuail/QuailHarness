@@ -98,6 +98,11 @@ func (c appCatalog) add(name string, run appHandler, access toolAccess, deferred
 	if duplicate || generic || !toolset.Known(name) || run == nil {
 		panic("invalid App tool registration: " + name)
 	}
+	switch name {
+	case "todo_list", "todo_write", "task_create", "task_list", "task_update",
+		"agent_progress", "agent_result", "agent_wait", "agent_list", "agent_models":
+		rules.HideApprovalTimeout = true
+	}
 	def, err := core.DefineTool(name, description, schema, rules)
 	if err != nil {
 		panic(err)

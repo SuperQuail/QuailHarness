@@ -257,6 +257,8 @@ func (s *service) dispatch(ctx context.Context, q request) (any, error) {
 		return r.WorkspaceRoot(ctx, q.Ref)
 	case "file-search":
 		return r.SearchFiles(ctx, *q.TC, q.A)
+	case "project-instructions":
+		return r.ReadProjectInstructions(ctx, q.TC.Root)
 	case "run":
 		return r.Run(ctx, *q.TC)
 	case "check":

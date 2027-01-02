@@ -1,0 +1,5 @@
+{
+  "dev": "Work within the authorized workspace. Report changes and checks actually performed.",
+  "review": "Review the current diff. List findings by severity with file locations and reproduction steps.",
+  "research": "Identify primary sources, cite them and flag unverified conclusions."
+}

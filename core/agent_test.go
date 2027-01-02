@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,7 +120,7 @@ func TestStandaloneAgentSelectionIsPerRun(t *testing.T) {
 			}
 			return agentProposal("tool_search", selection), nil
 		}
-		if len(req.Tools) != 2 {
+		if len(req.Tools) != 2 || req.Tools[0].Ref.Name != "tool_search" || req.Tools[1].Ref.Name != "move_path" {
 			t.Fatal(req.Tools)
 		}
 		return Reply{Text: "loaded"}, nil
@@ -144,6 +145,50 @@ func TestStandaloneAgentSelectionIsPerRun(t *testing.T) {
 	}
 	if _, err := b.Run(t.Context(), "bypass"); !errors.Is(err, ErrDenied) {
 		t.Fatal(err)
+	}
+}
+
+func TestStandaloneToolLoadOrderSurvivesCheckpoint(t *testing.T) {
+	ctx := t.Context()
+	refs := []ToolRef{builtinRefForTest(t, "tool_search"), builtinRefForTest(t, "move_path"), builtinRefForTest(t, "delete_path")}
+	steps := 0
+	model := ModelFunc(func(_ context.Context, req Request) (Reply, error) {
+		steps++
+		if len(req.Instructions) != 0 || len(req.Tools) != steps {
+			t.Fatal("unexpected implicit prompt or tools", req.Instructions, req.Tools)
+		}
+		for i, d := range req.Tools {
+			if d.Ref != refs[i] {
+				t.Fatal("tool prefix changed", req.Tools)
+			}
+		}
+		if steps == len(refs) {
+			return Reply{Text: "done"}, nil
+		}
+		ref := refs[steps]
+		return agentProposal("tool_search", string(raw(map[string]any{"select": map[string]string{"name": ref.Name, "version": ref.Version}}))), nil
+	})
+	a, err := NewAgent(AgentConfig{Model: model, Mode: WorkspaceWrite, Root: t.TempDir(), Toolset: toolset.Of(toolset.Discovery, toolset.FileOps)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := BeginTurn(History{}, Message{Text: "load tools"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("pause after loading")
+	_, err = a.Resume(ctx, cp, func(saved Checkpoint) error {
+		if !saved.InFlight && len(saved.Loaded) == len(refs) {
+			cp = saved
+			return stop
+		}
+		return nil
+	})
+	if !errors.Is(err, stop) || !slices.Equal(cp.Loaded, refs) {
+		t.Fatal(cp.Loaded, err)
+	}
+	if result, err := a.Resume(ctx, cp, nil); err != nil || result.Reply.Text != "done" || steps != 3 {
+		t.Fatal(result.Reply, steps, err)
 	}
 }
 

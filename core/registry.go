@@ -90,6 +90,9 @@ func ResolveToolSchema(def ToolDef) (*jsonschema.Resolved, error) {
 type ToolRules struct {
 	Check         func(map[string]any) (field, hint string)
 	IntegerFields []string
+	// HideApprovalTimeout omits the approval deadline from the model's
+	// schema only. It does not change host validation or authorization.
+	HideApprovalTimeout bool
 }
 
 type definitionRules struct {
@@ -347,7 +350,13 @@ func builtinCatalog() map[string]builtinSpec {
 		if (kind == localRead || kind == localWrite) && name != "exec_command" {
 			desc += localPathGuidance
 		}
-		def, err := DefineTool(name, desc, schema, ToolRules{})
+		var rules ToolRules
+		switch name {
+		case "result_read", "tool_search", "skill_list", "skill_search", "skill_load",
+			"ask_user", "list_dir", "glob", "grep", "job_list":
+			rules.HideApprovalTimeout = true
+		}
+		def, err := DefineTool(name, desc, schema, rules)
 		if err != nil {
 			panic(err)
 		}
@@ -400,7 +409,7 @@ func builtinCatalog() map[string]builtinSpec {
 		"replace_all": describe(flag, "Replace every match. Otherwise exactly one must match.")}, "old", "new")}
 	add("edit_file", localWrite, false, "Read first. Apply replacements in order. On conflict, reread and adjust the edit.", object(fields{
 		"path": file, "baseline": baseline, "edits": describe(edits, "Each edit sees earlier changes.")}, "path", "edits"))
-	add("apply_patch", localWrite, false, "Update only files already read. Give each @@ hunk unique context. Reread on conflict.", exclusive(object(fields{
+	add("apply_patch", localWrite, false, "Update existing already-read files only (use write_file to create, delete_path to delete, move_path to rename). Give each @@ hunk unique verbatim context (no line numbers after @@). Reread on conflict.", exclusive(object(fields{
 		"patch_ref": describe(str, "Authorized patch artifact instead of inline text."),
 		"patch":     describe(str, "*** Begin Patch to *** End Patch. Use *** Update File: path and @@ hunks. Prefix lines with space, - or +. Use *** End of File to anchor at EOF."),
 		"baselines": describe(fields{"type": "object", "minProperties": 1, "additionalProperties": str}, "Whole-file revisions by target path.")}, "baselines"), "patch_ref", "patch"))

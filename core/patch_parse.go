@@ -40,6 +40,10 @@ func invalidPatch(line int, next string) error {
 	return e
 }
 
+func unsupportedPatchOperation(line int) error {
+	return &FileToolError{Cause: ErrDenied, Code: "unsupported_patch_op", Lines: []int{line}, Next: fileHints["unsupported_patch_op"].next}
+}
+
 // Approval and execution must see the same grammar, including malformed tails,
 // duplicate targets and operation markers hidden after an otherwise valid hunk.
 func parseLocalPatch(patch string) ([]patchFile, error) {
@@ -69,7 +73,7 @@ func parseLocalPatch(patch string) ([]patchFile, error) {
 		p, ok := strings.CutPrefix(line, "*** Update File: ")
 		if !ok {
 			if strings.HasPrefix(line, "*** ") {
-				return nil, ErrDenied
+				return nil, unsupportedPatchOperation(number)
 			}
 			return nil, invalidPatch(number, "Start each file with *** Update File: path.")
 		}
@@ -121,8 +125,8 @@ func parseLocalPatch(patch string) ([]patchFile, error) {
 			f.hunks = append(f.hunks, h)
 		}
 		if len(f.hunks) == 0 {
-			if strings.HasPrefix(line, "*** Move to:") {
-				return nil, ErrDenied
+			if strings.HasPrefix(line, "*** Move to:") || strings.HasPrefix(line, "*** Add File:") || strings.HasPrefix(line, "*** Delete File:") {
+				return nil, unsupportedPatchOperation(number)
 			}
 			return nil, invalidPatch(number, "Add an @@ hunk after each Update File header.")
 		}

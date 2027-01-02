@@ -15,6 +15,7 @@ import (
 	reviewpkg "github.com/superquail/quailharness/app/internal/approval"
 	"github.com/superquail/quailharness/app/toolset"
 	"github.com/superquail/quailharness/core"
+	"github.com/superquail/quailharness/runner/local"
 )
 
 type approvalScriptModel struct {
@@ -231,7 +232,7 @@ func TestApprovalReviewRejectsInvalidOutput(t *testing.T) {
 		name string
 		text string
 	}{
-		{"fenced", "```json\n" + valid + "\n```"},
+		{"multiple fences", strings.Repeat("```json\n"+valid+"\n```\n", 2)},
 		{"leading text", "decision: " + valid},
 		{"trailing text", valid + " done"},
 		{"unknown field", `{"decision":"allow","risk":"low","reason":"ok","extra":1}`},
@@ -639,10 +640,10 @@ func TestApprovalReviewEvidenceBoundary(t *testing.T) {
 	if len(req.Instructions) != 1 || req.Instructions[0].ID != "app.approval-review" || req.Instructions[0].Version != reviewpkg.PolicyVersion || req.Instructions[0].Content != reviewpkg.Policy {
 		t.Fatalf("reviewer instructions = %+v", req.Instructions)
 	}
-	if req.Instructions[0].Version != "approval-review/v5" {
+	if req.Instructions[0].Version != "approval-review/v6" {
 		t.Fatalf("policy version = %q", req.Instructions[0].Version)
 	}
-	for _, text := range []string{"approval-review/v5", "exec_command", "current OS user's permissions", "outside the workspace", "subprocesses", "side effects"} {
+	for _, text := range []string{"approval-review/v6", "exec_command", "current OS user's permissions", "outside the workspace", "subprocesses", "side effects", "Do not wrap the JSON in markdown code fences"} {
 		if !strings.Contains(req.Instructions[0].Content, text) {
 			t.Fatalf("review policy missing %q", text)
 		}
@@ -2164,6 +2165,59 @@ func TestApprovalReviewAfterAllowOnceRecheck(t *testing.T) {
 	reviews, err := e.ApprovalReviews(t.Context(), runID, Page{})
 	if err != nil || len(reviews.Items) != 1 || reviews.Items[0].Decision != "allow" || reviews.Items[0].ConsumedAt == nil {
 		t.Fatalf("approved call reviews = %+v, %v", reviews, err)
+	}
+}
+
+func TestApprovalHistoryTargets(t *testing.T) {
+	e := &Engine{cfg: Config{Runner: &local.Runner{}}}
+	for _, tc := range []struct{ tool, path, want string }{
+		{"read_file", "./src/main.go", "src/main.go"},
+		{"grep", "src/main.go", "src/main.go"},
+		{"glob", "src/ui", "src/ui"},
+		{"list_dir", "src", "src"},
+		{"read_file", "../other/main.go", ""},
+		{"read_file", `C:\outside\main.go`, ""},
+		{"read_file", "/etc/hosts", ""},
+		{"read_file", "src/token.go", ""},
+		{"read_file", "src/.env", ""},
+		{"read_file", "src/" + strings.Repeat("example/", 20) + "main.go", ""},
+	} {
+		args := map[string]string{"path": tc.path}
+		if tc.tool == "grep" || tc.tool == "glob" {
+			args["pattern"] = "HIDDEN_PATTERN"
+		}
+		ref := approvalToolRef(t, tc.tool)
+		call := core.Part{Kind: "tool_call", CallID: "r", Tool: ref, Text: string(raw(args))}
+		result := core.Part{Kind: "tool_result", CallID: "r", Tool: ref, Text: "HIDDEN_OUTPUT"}
+		messages := []core.Message{
+			{Role: "assistant", Parts: []core.Part{call}},
+			{Role: "tool", Parts: []core.Part{result}},
+		}
+		check := func(want string) {
+			t.Helper()
+			h := reviewpkg.History(messages, core.ToolCall{}, e.approvalReadTarget)
+			if len(h.Items) != 1 || h.Items[0].Target != want || strings.Contains(string(raw(h)), "HIDDEN_") {
+				t.Fatalf("%s %q: %+v", tc.tool, tc.path, h)
+			}
+		}
+		check(tc.want)
+		messages[1].Parts[0].Failed = true
+		check("")
+		messages[1].Parts[0].Failed = false
+		messages[1].Parts[0].Tool.Version = "other"
+		check("")
+		messages = messages[:1]
+		check("")
+	}
+	ref := approvalToolRef(t, "read_file")
+	part := core.Part{Tool: ref, Text: `{"path":"src/main.go"}`}
+	e.handlers = map[core.ToolRef]core.Handler{ref: func(context.Context, json.RawMessage) (json.RawMessage, error) { return nil, nil }}
+	if e.approvalReadTarget(part) != "" {
+		t.Fatal("custom handler contributed a path")
+	}
+	e.handlers, e.cfg.Runner = nil, &approvalCountRunner{}
+	if e.approvalReadTarget(part) != "" {
+		t.Fatal("non-local runner contributed a path")
 	}
 }
 

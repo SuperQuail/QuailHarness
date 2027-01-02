@@ -79,12 +79,12 @@ func TestPolicyAppAndHostParity(t *testing.T) {
 					t.Fatal("live switch changed the frozen tool or role selection", c)
 				}
 			default:
-				mainTools := toolset.Coding().With(toolset.Jobs, toolset.ResultRead, toolset.Delegation, toolset.ChildReport)
+				mainTools := toolset.Coding().With(toolset.Jobs, toolset.ResultRead, toolset.Discovery, toolset.FileOps, toolset.Delegation, toolset.ChildReport)
 				if tc.name != "bot" {
-					mainTools = mainTools.With(toolset.Todo)
+					mainTools = mainTools.With(toolset.Todo, toolset.Questions)
 				}
 				main := mainTools.Names()
-				child := toolset.ReadOnly().With(toolset.ResultRead, toolset.ChildReport).Names()
+				child := toolset.ReadOnly().With(toolset.ResultRead, toolset.Discovery, toolset.ChildReport).Names()
 				if !a.Tools || c.ModelID != pin || c.ReasoningEffort != "high" || !slices.Equal(c.Toolset.Names(), main) || len(c.Delegates) != 1 ||
 					c.Delegates[0].Mode != core.ReadOnly || c.Delegates[0].Name != "qa" || !slices.Equal(c.Delegates[0].Toolset.Names(), child) {
 					t.Fatal("incorrect grants", c)

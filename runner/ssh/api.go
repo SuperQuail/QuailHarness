@@ -19,6 +19,12 @@ func rpc[T any](ctx context.Context, c *Client, q request) (T, error) {
 // CommandShell matches the Linux workspace terminal, independent of the client's OS.
 func (*Client) CommandShell(core.AccessMode) string { return "sh" }
 
+// The service constructs the fixed, restricted read. AutomaticRead is a
+// host-only flag and would be lost in a general Run RPC.
+func (c *Client) ReadProjectInstructions(ctx context.Context, root string) (string, error) {
+	return rpc[string](ctx, c, request{Method: "project-instructions", TC: &core.ToolContext{Mode: core.ReadOnly, Root: root}})
+}
+
 func (c *Client) Run(ctx context.Context, tc core.ToolContext) (json.RawMessage, error) {
 	if tc.ActionID == "" {
 		tc.ActionID = rand.Text()

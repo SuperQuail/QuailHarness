@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/superquail/quailharness/core"
 )
@@ -64,5 +66,27 @@ func TestFileSearchSSH(t *testing.T) {
 	f.c.link.close()
 	if out, err := f.c.SearchFiles(ctx, tc, ""); !errors.Is(err, core.ErrOutcomeUnknown) || len(out.Items) != 0 {
 		t.Fatal("disconnected transport", out, err)
+	}
+}
+
+func TestProjectInstructionsSSH(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	if err := os.WriteFile(filepath.Join(f.root, "AGENTS.md"), []byte(strings.Repeat("x", (16<<10)-1)+"界"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text, err := f.c.ReadProjectInstructions(ctx, f.root)
+	if err != nil || len(text) != (16<<10)-1 || !utf8.ValidString(text) {
+		t.Fatal(len(text), err)
+	}
+	if _, err = f.c.ReadProjectInstructions(ctx, "/foreign"); !errors.Is(err, core.ErrDenied) {
+		t.Fatal("foreign root", err)
+	}
+	if entries, err := os.ReadDir(f.s.journal.dir); err != nil || len(entries) != 0 {
+		t.Fatal("project instructions were journaled", entries, err)
+	}
+	f.c.BindOperations(func(bool) (func(error), error) { return nil, core.ErrDenied })
+	if _, err = f.c.ReadProjectInstructions(ctx, f.root); !errors.Is(err, core.ErrDenied) {
+		t.Fatal("revoked grant", err)
 	}
 }

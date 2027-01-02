@@ -311,6 +311,7 @@ type CredentialProvider interface {
 
 type InstructionInput struct {
 	SessionID, Scope, RunID, TaskID, Role, ModelID string
+	ReferenceMode                                  string
 	Tools                                          []core.ToolRef
 }
 

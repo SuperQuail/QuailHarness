@@ -8,7 +8,11 @@
 // from.
 package settings
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/superquail/quailharness/app/workbench"
+)
 
 // ErrConflict reports that [Store.Save] was called with a version that is no
 // longer the stored one. Callers should re-read the latest [Snapshot] before
@@ -196,21 +200,21 @@ func BuiltInRoles() []Agent {
 			ID:     "dev",
 			Name:   "开发工程师",
 			Job:    "实现改动，运行验证",
-			Prompt: "在授权的工作树内实现改动，报告修改范围和实际运行的验证结果。",
+			Prompt: workbench.BuiltinRolePrompt("dev"),
 			Limit:  PermissionReadWrite,
 		},
 		{
 			ID:     "review",
 			Name:   "代码审阅",
 			Job:    "检查差异与回归风险",
-			Prompt: "检查当前差异，按严重程度列出问题、文件位置和复现条件。",
+			Prompt: workbench.BuiltinRolePrompt("review"),
 			Limit:  PermissionReadOnly,
 		},
 		{
 			ID:     "research",
 			Name:   "研究员",
 			Job:    "查阅资料，核对来源",
-			Prompt: "定位一手资料，标明出处和未核实的结论。",
+			Prompt: workbench.BuiltinRolePrompt("research"),
 			Limit:  PermissionReadOnly,
 		},
 	}

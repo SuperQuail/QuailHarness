@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	PolicyVersion = "approval-review/v5"
+	PolicyVersion = "approval-review/v6"
 	EvidenceBytes = 24 * 1024
 	Description   = 4 * 1024
 	Schema        = 4 * 1024
@@ -58,6 +58,7 @@ request one ID from inspection.available. Never invent an ID, request a file pat
 When remaining is zero, return a final verdict. Ask only for a material user decision, additional
 consent or remaining consequential uncertainty. Missing optional context alone does not require consent.
 Return only one JSON object. Give a concise non-empty reason of at most 1000 bytes. Never quote secrets.
+Do not wrap the JSON in markdown code fences or add surrounding text.
 {"decision":"allow|ask|deny","risk":"low|medium|high","reason":"..."}
 Only when offered, use {"decision":"inspect","evidenceId":"E1","risk":"medium","reason":"..."}.
 Optional reasonCode: routine, scope_unclear, additional_consent, destructive_change, external_access,

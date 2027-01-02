@@ -23,6 +23,24 @@ const (
 	fictionalToken      = "fictional-token-value-0002"
 )
 
+func TestRolePromptMigrationPreservesCustomEdits(t *testing.T) {
+	for _, original := range BuiltInRoles() {
+		role := original
+		role.Prompt = legacyRolePrompts[role.ID]
+		role.Skills = "saved-skill"
+		out, err := cleanRoles([]Agent{role})
+		if err != nil || len(out) != 1 || out[0].Prompt != original.Prompt || out[0].Skills != role.Skills ||
+			original.Prompt == "" || strings.ContainsFunc(original.Prompt, func(r rune) bool { return r > 127 }) {
+			t.Fatal(original.ID, out, err)
+		}
+		role.Prompt += "!"
+		out, err = cleanRoles([]Agent{role})
+		if err != nil || len(out) != 1 || out[0].Prompt != role.Prompt {
+			t.Fatal("customized role was overwritten", out, err)
+		}
+	}
+}
+
 func fictionalDocument() Document {
 	context, output := 128000, 8192
 	return Document{

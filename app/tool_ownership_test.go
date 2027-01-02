@@ -68,7 +68,7 @@ func TestAppCatalogRevisions(t *testing.T) {
 		if appTools[name].run == nil {
 			t.Errorf("%s has no App handler", name)
 		}
-		initial := slices.Contains([]string{"todo_list", "todo_write", "task_create", "task_list", "task_update", "agent_spawn", "agent_send", "agent_wait", "agent_interrupt", "agent_progress"}, name)
+		initial := slices.Contains([]string{"todo_list", "todo_write", "task_create", "task_list", "task_update", "agent_spawn", "agent_send", "agent_wait", "agent_interrupt", "agent_progress", "agent_result"}, name)
 		write := slices.Contains([]string{"memory_save", "memory_update", "memory_forget", "artifact_publish"}, name)
 		call := core.ToolCall{Tool: def.Ref}
 		if DefaultTool(name) != initial || WriteTool(name) != write || effectful(call) != write {

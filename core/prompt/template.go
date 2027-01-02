@@ -149,6 +149,14 @@ func CodeBlock(lang, text string) string {
 
 var xmlName = regexp.MustCompile(`^[\pL_][\pL\pN_.-]*$`)
 
+var contentEscapes = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// EscapeContent keeps line breaks and quotes readable inside an XML text
+// node while preventing the payload from introducing new markup.
+func EscapeContent(text string) string {
+	return contentEscapes.Replace(text)
+}
+
 func XML(tag, text string) (string, error) {
 	if !xmlName.MatchString(tag) {
 		return "", ErrInvalid

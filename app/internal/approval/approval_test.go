@@ -70,6 +70,19 @@ func TestRelatedEvidence(t *testing.T) {
 	}
 }
 
+func TestFencedVerdictRemainsStrict(t *testing.T) {
+	const doc = `{"decision":"allow","risk":"low","reason":"Scoped test."}`
+	fence := func(body string) string { return "```json\n" + body + "\n```" }
+	if v, err := parseVerdict(fence(doc)); err != nil || v.Decision != "allow" {
+		t.Fatal(v, err)
+	}
+	for _, bad := range []string{doc + " {}", strings.Replace(doc, `"allow"`, `"deny","decision":"allow"`, 1), doc + " extra"} {
+		if _, err := parseVerdict(fence(bad)); err == nil {
+			t.Fatal("accepted invalid fenced verdict", bad)
+		}
+	}
+}
+
 func TestInspectIsBoundedAndStrict(t *testing.T) {
 	ctx := t.Context()
 	for _, tc := range []struct {
@@ -176,7 +189,7 @@ func TestPrecedentsRequireSameBinding(t *testing.T) {
 }
 
 func TestHistoryDoesNotForwardPastInputs(t *testing.T) {
-	h := History([]core.Message{{Parts: []core.Part{{Kind: "tool_call", Tool: core.ToolRef{Name: "exec_command"}, CallID: "t", Text: `{"argv":["go","test","./private"]}`}, {Kind: "tool_result", CallID: "t", Text: `{"exit_code":2,"stdout":"SECRET"}`}}}}, core.ToolCall{})
+	h := History([]core.Message{{Parts: []core.Part{{Kind: "tool_call", Tool: core.ToolRef{Name: "exec_command"}, CallID: "t", Text: `{"argv":["go","test","./private"]}`}, {Kind: "tool_result", CallID: "t", Text: `{"exit_code":2,"stdout":"SECRET"}`}}}}, core.ToolCall{}, nil)
 	if len(h.Items) != 1 || h.Items[0].Category != "test" || h.Items[0].ExitCode == nil || *h.Items[0].ExitCode != 2 || strings.Contains(string(raw(h)), "private") || strings.Contains(string(raw(h)), "SECRET") {
 		t.Fatal(h)
 	}
@@ -193,7 +206,7 @@ func TestRelatedHistorySurvivesLongTask(t *testing.T) {
 	for i := 0; i < 15; i++ {
 		messages = append(messages, core.Message{Parts: []core.Part{{Kind: "tool_call", Tool: cmd, Text: `{"argv":["go","test","./unrelated"]}`}}})
 	}
-	h := History(messages, core.ToolCall{Tool: cmd, Args: args})
+	h := History(messages, core.ToolCall{Tool: cmd, Args: args}, nil)
 	if len(h.Items) != HistoryLimit || h.Omitted != 17-HistoryLimit || h.Items[0].Relation != "same_request" || h.Items[0].ExitCode == nil || *h.Items[0].ExitCode != 1 || h.Items[1].Relation != "same_target" || h.Items[2].Relation != "" {
 		t.Fatal(h)
 	}

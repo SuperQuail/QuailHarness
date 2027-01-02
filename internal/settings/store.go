@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/superquail/quailharness/app/workbench"
 	"github.com/superquail/quailharness/core"
 	"github.com/superquail/quailharness/internal/asr"
 )
@@ -629,6 +630,14 @@ func cleanPreferences(p Preferences, catalog Catalog) (Preferences, error) {
 	}, nil
 }
 
+// Only exact, unedited defaults are migrated. A customized prompt belongs
+// to its author, including the author's choice of language.
+var legacyRolePrompts = map[string]string{
+	"dev":      "在授权的工作树内实现改动，报告修改范围和实际运行的验证结果。",
+	"review":   "检查当前差异，按严重程度列出问题、文件位置和复现条件。",
+	"research": "定位一手资料，标明出处和未核实的结论。",
+}
+
 // cleanRoles fills in the built-in roles for an empty list, matching the
 // frontend, which always shows the built-in roles when none were saved.
 func cleanRoles(roles []Agent) ([]Agent, error) {
@@ -674,6 +683,9 @@ func cleanRoles(roles []Agent) ([]Agent, error) {
 		prompt, err := cleanText("role prompt", role.Prompt, maxPromptLength)
 		if err != nil {
 			return nil, err
+		}
+		if old, ok := legacyRolePrompts[id]; ok && role.Prompt == old {
+			prompt = workbench.BuiltinRolePrompt(id)
 		}
 		skills, err := cleanText("role skills", role.Skills, maxSkillsLength)
 		if err != nil {

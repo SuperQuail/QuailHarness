@@ -238,6 +238,48 @@ func TestTurnStageChunkRecovery(t *testing.T) {
 	}
 }
 
+func TestTurnCompactionToolOnlyHandoff(t *testing.T) {
+	const window = 4096
+	body := string(raw(strings.Repeat("result 🦆\n", 1300)))
+	messages := []Message{{Role: "user", Text: "keep the latest exchange"}}
+	messages = append(messages, stageExchange("old", body)...)
+	messages = append(messages, stageExchange("new", `true`)...)
+	plan, err := PlanTurnCompaction(Request{Messages: messages}, 0, window, ContextBudget{Hard: window}, true)
+	if err != nil || len(plan.Summary.Chunks) < 2 {
+		t.Fatal("expected a multi-chunk tool handoff", err)
+	}
+	var p CompactionPlan
+	if err := json.Unmarshal(raw(plan.Summary), &p); err != nil {
+		t.Fatal(err)
+	}
+	var output strings.Builder
+	for !p.Done() {
+		prompt := p.Request().Instructions[0].Content
+		if !strings.Contains(prompt, "completed tool calls") || strings.Contains(prompt, "user's language") ||
+			strings.Contains(prompt, "Merge the previous handoff") != (p.Mark.Summary != "") {
+			t.Fatalf("incorrect tool-only directive after checkpoint: %s", prompt)
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(p.Chunks[0], "\n"), "\n") {
+			var record summaryRecord
+			if err := json.Unmarshal([]byte(line), &record); err != nil || record.Ref != "old-0" {
+				t.Fatal("invalid tool record", err)
+			}
+			for _, result := range record.ToolResults {
+				if result.CallID != "old-0" || result.Name != "lookup" {
+					t.Fatal("incomplete result identity")
+				}
+				output.WriteString(result.Text)
+			}
+		}
+		if err := p.Accept(Reply{Text: "evidence"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if output.String() != body {
+		t.Fatal("tool result did not survive fragmentation")
+	}
+}
+
 func TestTurnStageFailureAndHardLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

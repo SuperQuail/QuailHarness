@@ -5,8 +5,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"regexp"
 	"strings"
 )
+
+var unifiedHunkHeader = regexp.MustCompile(`^-\d+(,\d+)? \+\d+(,\d+)? @@`)
 
 type patchChange struct {
 	name          string
@@ -111,6 +114,11 @@ func (f patchFile) apply(ctx context.Context, b []byte) ([]byte, error) {
 			anchor := "\n" + h.anchor + "\n"
 			at := strings.Index(original[cursor:], anchor)
 			if at < 0 || firstLine && cursor+at != 0 {
+				if unifiedHunkHeader.MatchString(h.anchor) && !strings.Contains(original, anchor) {
+					detail.Cause, detail.Code = ErrInvalid, "patch_unified_header"
+					detail.Next = fileHints[detail.Code].next
+					return nil, detail
+				}
 				detail.Lines = nearbyLines(w.text, h.anchor)
 				detail.Next = "Use an exact line before the hunk as @@ context."
 				return nil, detail

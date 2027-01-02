@@ -28,6 +28,20 @@ func writeMessagesEvents(w io.Writer, events ...string) {
 	}
 }
 
+func TestMessagesCacheOnlyOnNativeAnthropic(t *testing.T) {
+	for _, protocol := range []string{"anthropic", "anthropic-messages", "gemini", "ollama"} {
+		m := &Model{cfg: ModelConfig{Protocol: protocol}}
+		body, _, err := m.prepareMessages(Request{Messages: []Message{{Role: "system", Text: "Review"}, {Role: "user", Text: "task"}}}, false)
+		if err != nil || body.System != "Review" || (body.CacheControl["type"] == "ephemeral") != (protocol == "anthropic") {
+			t.Fatal(protocol, body, err)
+		}
+		b, err := json.Marshal(body)
+		if err != nil || strings.Contains(string(b), `"cache_control"`) != (protocol == "anthropic") {
+			t.Fatal(protocol, string(b), err)
+		}
+	}
+}
+
 const messagesStarted = `{"type":"message_start","message":{"type":"message","role":"assistant","id":"response","model":"served","content":[],"usage":{"input_tokens":4,"output_tokens":1,"cache_read_input_tokens":5,"cache_creation_input_tokens":3}}}`
 
 func TestAnthropicInterleavedCallsAndFollowup(t *testing.T) {

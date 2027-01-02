@@ -59,7 +59,7 @@ func TestAgentConversationDeliveryAndIsolation(t *testing.T) {
 	parent.answer <- core.Reply{Text: "draft"}
 	follow := calls.next(t, ctx, false)
 	body := string(raw(follow.req.Messages))
-	if strings.Count(body, "verified interim finding") != 1 || !strings.Contains(body, first.ID) || !strings.Contains(body, "untrusted data") || strings.Contains(body, "private follow-up") {
+	if strings.Count(body, "verified interim finding") != 1 || !strings.Contains(body, first.ID) || !strings.Contains(body, "untrusted_data") || !strings.Contains(body, "subtask_progress") || strings.Contains(body, "private follow-up") {
 		t.Fatal(body)
 	}
 	check := func(e *Engine) {

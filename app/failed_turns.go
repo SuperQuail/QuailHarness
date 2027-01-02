@@ -379,6 +379,17 @@ func boundedFailures(failed []failedTurn, first int, progress map[string]string,
 var progressPath = regexp.MustCompile(`^[\pL\pN_][\pL\pN_.-]*(/[\pL\pN_][\pL\pN_.-]*)*$`)
 var privatePath = regexp.MustCompile(`(?i)secret|passw(or)?d|credential|token|private|api[_-]?key|id_rsa|id_ed25519|\.(pem|key|pfx|p12)$|[a-z0-9]{32,}`)
 
+func historicalPath(p string) string {
+	if len(p) > 160 || !ValidFileHint(p) {
+		return ""
+	}
+	p = path.Clean(strings.ReplaceAll(p, `\`, "/"))
+	if !progressPath.MatchString(p) || privatePath.MatchString(p) {
+		return ""
+	}
+	return p
+}
+
 func failedWritePaths(a Activity) ([]string, bool) {
 	switch a.Name {
 	case "write_file", "edit_file", "edit_notebook", "delete_path", "move_path", "apply_patch":
@@ -401,12 +412,8 @@ func failedWritePaths(a Activity) ([]string, bool) {
 	}
 	var safe []string
 	for _, p := range paths {
-		if len(p) > 160 || !ValidFileHint(p) {
-			continue
-		}
-		p = path.Clean(strings.ReplaceAll(p, `\`, "/"))
-		if progressPath.MatchString(p) && !privatePath.MatchString(p) {
-			safe = append(safe, p)
+		if hint := historicalPath(p); hint != "" {
+			safe = append(safe, hint)
 		}
 	}
 	if a.Name == "move_path" {

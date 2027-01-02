@@ -3,6 +3,7 @@ package workbench
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -123,7 +124,12 @@ func uploadParts(q request) ([]core.Part, []app.ImageUpload, error) {
 			case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".pdf", ".zip", ".exe", ".dll":
 				return nil, nil, errUploadType
 			}
-			text := fmt.Sprintf("\n[File %q, %d bytes]\n%s\n[End file]\n", f.Name, len(data), data)
+			sum := sha256.Sum256(data)
+			tag := fmt.Sprintf("%x", sum[:8])
+			for bytes.Contains(data, []byte("[End file tag="+tag+"]")) {
+				tag += "x"
+			}
+			text := fmt.Sprintf("\n[File %q, %d bytes, tag=%s]\n%s\n[End file tag=%s]\n", f.Name, len(data), tag, data, tag)
 			parts = append(parts, core.Part{Kind: "text", Text: text})
 		case "image/png", "image/jpeg", "image/gif", "image/webp":
 			if err := validateUploadImage(f, data); err != nil {

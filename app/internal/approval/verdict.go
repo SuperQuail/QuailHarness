@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"strings"
+
+	"github.com/superquail/quailharness/core"
 )
 
 var errOutput = errors.New("approval review output is invalid")
@@ -17,7 +19,7 @@ type verdict struct {
 // parseVerdict accepts one verdict. Only inspect can carry an evidence selector. It walks JSON tokens itself so
 // duplicate keys, trailing text, nesting and non-string values are rejected.
 func parseVerdict(text string) (v verdict, err error) {
-	s := strings.TrimSpace(text)
+	s := strings.TrimSpace(core.UnwrapJSONBlock(text))
 	if s == "" {
 		return verdict{}, errOutput
 	}

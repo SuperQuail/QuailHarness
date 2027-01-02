@@ -30,7 +30,7 @@ func publicToolReason(code string) bool {
 	switch code {
 	case "destination_exists", "read_required", "file_changed", "invalid_text", "invalid_edit",
 		"invalid_pattern", "not_directory", "invalid_cursor", "text_not_found", "patch_context_mismatch",
-		"ambiguous_edit", "invalid_patch", "batch_dependency":
+		"ambiguous_edit", "invalid_patch", "unsupported_patch_op", "patch_unified_header", "batch_dependency":
 		return true
 	}
 	return false
@@ -56,7 +56,7 @@ var toolReasons = map[string]toolAdvice{
 	"sandbox_mode":        {"authorization", "Sandbox exceptions require workspace_write mode.", "Use the current permissions. Do not request an exception in this mode.", "after_permission_change"},
 	"sandbox_foreground":  {"authorization", "A sandbox exception is limited to a non-interactive foreground command.", "Do not use background or tty for this request.", "after_correction"},
 	"sandbox_unavailable": {"authorization", "The required workspace sandbox is unavailable.", "Use the permitted file tools or ask the user to check the sandbox.", "after_change"},
-	"not_direct_child":    {"authorization", "This operation requires a direct child of the current task.", "Check agent_list for an eligible child.", "after_correction"},
+	"not_direct_child":    {"authorization", "This operation requires a direct child of the current task.", "Load agent_list via tool_search or inspect delivered reports to check child state.", "after_correction"},
 	"policy_denied":       {"authorization", "The current policy does not authorize this operation.", "Stay within the granted scope. Do not repeat the same request.", "after_permission_change"},
 	"access_denied":       {"execution", "The operating system denied access.", "Check the access permissions of the target and its parent directory.", "after_permission_change"},
 	"missing_path":        {"execution", "A required file or directory does not exist.", "Check the program and working directory paths.", "after_correction"},

@@ -1,5 +1,6 @@
 import { kinds, protocols, type ModelOption } from './models'
 import { modelEffort, reasoningLevels } from './reasoning'
+import rolePrompts from '../../app/workbench/role_prompts.json'
 
 export const permissions = {
   工作区只读: '仅查看文件、搜索内容和比对差异，不执行命令。',
@@ -113,7 +114,7 @@ export const builtInRoles: Agent[] = [
     id: 'dev',
     name: '开发工程师',
     job: '实现改动，运行验证',
-    prompt: '在授权的工作树内实现改动，报告修改范围和实际运行的验证结果。',
+    prompt: rolePrompts.dev,
     skills: '',
     model: '',
     limit: '工作区读写',
@@ -123,7 +124,7 @@ export const builtInRoles: Agent[] = [
     id: 'review',
     name: '代码审阅',
     job: '检查差异与回归风险',
-    prompt: '检查当前差异，按严重程度列出问题、文件位置和复现条件。',
+    prompt: rolePrompts.review,
     skills: '',
     model: '',
     limit: '工作区只读',
@@ -133,7 +134,7 @@ export const builtInRoles: Agent[] = [
     id: 'research',
     name: '研究员',
     job: '查阅资料，核对来源',
-    prompt: '定位一手资料，标明出处和未核实的结论。',
+    prompt: rolePrompts.research,
     skills: '',
     model: '',
     limit: '工作区只读',

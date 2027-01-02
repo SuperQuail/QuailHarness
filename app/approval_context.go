@@ -213,7 +213,7 @@ func (e *Engine) approvalSnapshotFrom(r Reader, t taskRow, call core.ToolCall, d
 	case frameErr == nil && bindingOnly:
 		// Tool history informs the reviewer but cannot grant authority.
 	case frameErr == nil:
-		ev.History = approval.History(frame.Messages, call)
+		ev.History = approval.History(frame.Messages, call, e.approvalReadTarget)
 		ev.Progress = approval.VerifiedProgress(frame.Messages, frame.HistoryLen, t.RunID, call)
 		if ev.History.Omitted > 0 {
 			approval.Note(&ev.Truncated, "history")
@@ -289,6 +289,23 @@ func (e *Engine) approvalSnapshotFrom(r Reader, t taskRow, call core.ToolCall, d
 	}
 	snap.Prompt, err = approval.Build(ev, def)
 	return snap, err
+}
+
+// Only a built-in local workspace read can contribute a path hint. Never
+// expose external file grants, custom tool arguments or remote paths.
+func (e *Engine) approvalReadTarget(part core.Part) string {
+	if _, ok := e.cfg.Runner.(*local.Runner); !ok || e.handlers[part.Tool] != nil {
+		return ""
+	}
+	call := core.ToolCall{Tool: part.Tool, Args: []byte(part.Text)}
+	if !core.AutomaticRead(call) {
+		return ""
+	}
+	var in struct{ Path string }
+	if json.Unmarshal(call.Args, &in) != nil {
+		return ""
+	}
+	return historicalPath(in.Path)
 }
 
 // Only expose metadata of a launch the caller could already inspect.

@@ -5,8 +5,8 @@ package toolset
 import (
 	"slices"
 
+	"github.com/superquail/quailharness/core/toolselection"
 	coretools "github.com/superquail/quailharness/core/toolset"
-	"github.com/superquail/quailharness/internal/toolselection"
 )
 
 type Group = toolselection.Group

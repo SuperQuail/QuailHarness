@@ -416,7 +416,9 @@ func TestDelegatesExtendDefaultAndIsolate(t *testing.T) {
 	ctx := integrationContext(t)
 	var normal, custom atomic.Int32
 	specialized := core.ModelFunc(func(ctx context.Context, r core.Request) (core.Reply, error) {
-		if !isChildRequest(r) || len(r.Tools) != 0 || len(r.Messages) != 1 || !slices.ContainsFunc(r.Instructions, func(b prompt.Block) bool { return b.Content == "private review" }) {
+		if !isChildRequest(r) || len(r.Tools) != 0 || len(r.Messages) != 1 || !slices.ContainsFunc(r.Instructions, func(b prompt.Block) bool {
+			return b.ID == "core.inline" && b.Layer == prompt.L2 && b.Content == "<role_instructions>\nprivate review\n</role_instructions>"
+		}) {
 			return core.Reply{}, fmt.Errorf("unisolated specialist: %+v", r)
 		}
 		custom.Add(1)

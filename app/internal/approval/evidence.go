@@ -76,6 +76,7 @@ type EvidenceCall struct {
 	ExitCode          *int   `json:"exitCode,omitempty"`
 	Tool              string `json:"tool"`
 	Version           string `json:"version,omitempty"`
+	Target            string `json:"target,omitempty"`
 	ArgsDigest        string `json:"argsDigest"`
 	Failed            bool   `json:"failed"`
 	ResultUnavailable bool   `json:"resultUnavailable,omitempty"`
@@ -165,14 +166,18 @@ func encode(ev Evidence) (Prompt, error) {
 	}
 }
 
-// History keeps the metadata of complete tool exchanges only.
-// Tool results, assistant text and arguments are never copied.
-func History(messages []core.Message, current core.ToolCall) EvidenceHistory {
+// History keeps metadata, never raw arguments or tool output. The host can
+// supply a filtered path hint for a successful, matched local read.
+func History(messages []core.Message, current core.ToolCall, readTarget func(core.Part) string) EvidenceHistory {
 	h := EvidenceHistory{Available: true}
 	focus := Classify(current.Tool.Name, current.Args)
 	currentDigest := digest(current.Args)
 	var items []EvidenceCall
-	index := map[string]int{}
+	type pending struct {
+		index int
+		call  core.Part
+	}
+	index := map[string]pending{}
 	for _, m := range messages {
 		for _, p := range m.Parts {
 			switch p.Kind {
@@ -189,10 +194,19 @@ func History(messages []core.Message, current core.ToolCall) EvidenceHistory {
 				}
 				items = append(items, call)
 				if p.CallID != "" {
-					index[p.CallID] = len(items) - 1
+					entry := pending{index: len(items) - 1}
+					if m.Role == "assistant" && op.Category == ReadOnly {
+						entry.call = p
+					}
+					index[p.CallID] = entry
 				}
 			case "tool_result":
-				if i, ok := index[p.CallID]; ok {
+				if entry, ok := index[p.CallID]; ok {
+					delete(index, p.CallID)
+					i := entry.index
+					if readTarget != nil && m.Role == "tool" && !p.Failed && entry.call.Tool == p.Tool && entry.call.Kind == "tool_call" {
+						items[i].Target = readTarget(entry.call)
+					}
 					if items[i].Tool == "exec_command" || items[i].Tool == "job_output" {
 						var result struct {
 							ExitCode *int `json:"exit_code"`

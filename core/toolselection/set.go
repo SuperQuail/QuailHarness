@@ -1,4 +1,4 @@
-// Package toolselection implements immutable selections. A catalog type fixes
+// Package toolselection implements immutable tool selections. A catalog type fixes
 // the namespace even for a zero Set or when decoding persisted names.
 package toolselection
 

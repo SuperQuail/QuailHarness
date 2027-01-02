@@ -33,6 +33,7 @@ type Layer string
 const (
 	L1 Layer = "L1"
 	L2 Layer = "L2"
+	L3 Layer = "L3"
 	L4 Layer = "L4"
 )
 
@@ -160,7 +161,7 @@ func (b *Builder) validate() error {
 	seen := make(map[string]bool, len(b.defs))
 	for _, d := range b.defs {
 		if strings.TrimSpace(d.ID) == "" ||
-			(d.Layer != L1 && d.Layer != L2 && d.Layer != L4) ||
+			(d.Layer != L1 && d.Layer != L2 && d.Layer != L3 && d.Layer != L4) ||
 			(d.Provider != nil && d.Content != "") ||
 			(d.Provider == nil && strings.TrimSpace(d.Content) == "") {
 			return &BuildError{d.ID, ErrInvalid}

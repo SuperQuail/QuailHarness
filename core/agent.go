@@ -164,9 +164,9 @@ func (a *Agent) authorizeCall(ctx context.Context, id string, call ToolCall) (To
 	}
 }
 
-func (a *Agent) toolOutput(ctx context.Context, tc ToolContext, c ProposedCall, loaded map[ToolRef]bool) (ToolOutput, error) {
+func (a *Agent) toolOutput(ctx context.Context, tc ToolContext, c ProposedCall, loaded *[]ToolRef) (ToolOutput, error) {
 	data, err := a.execute(ctx, tc, c, loaded)
-	if errors.Is(err, ErrOutcomeUnknown) {
+	if errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return ToolOutput{}, err
 	}
 	if c.Tool.Name == "exec_command" && err != nil {
@@ -175,45 +175,58 @@ func (a *Agent) toolOutput(ctx context.Context, tc ToolContext, c ProposedCall, 
 		}
 	}
 	var receipt commandReceipt
-	if c.Tool.Name == "exec_command" && err == nil {
-		if json.Unmarshal(data, &receipt) != nil {
-			return ToolOutput{}, ErrInvalid
-		}
+	if c.Tool.Name == "exec_command" && err == nil && json.Unmarshal(data, &receipt) != nil {
+		err = ErrInvalid
 	}
 	// Save a confirmed command before the turn loop observes cancellation.
 	if end := ctx.Err(); end != nil && !receipt.terminal() {
 		return ToolOutput{}, end
 	}
-	if err != nil {
-		if feedback, ok := FileToolFeedback(c, err); ok {
-			return feedback, nil
+	if err == nil {
+		switch {
+		case len(data) > MaxToolBytes:
+			err = ErrLimit
+		case !json.Valid(data):
+			err = ErrInvalid
+		default:
+			return ToolOutput{CallID: c.CallID, Data: bytes.Clone(data), Failed: receipt.failed()}, nil
 		}
-		// Only send safe, recoverable errors back as tool data. Host
-		// failures can contain credentials, paths and internal details.
-		if !errors.Is(err, ErrConflict) && !errors.Is(err, ErrNotFound) {
-			return ToolOutput{}, err
-		}
-		reason := "not_found"
+	}
+	if feedback, ok := FileToolFeedback(c, err); ok {
+		return feedback, nil
+	}
+	// Use only fixed diagnostics. A handler may attach credentials or host
+	// details to an error, or return private data alongside it.
+	var code, reason, next string
+	switch {
+	case errors.Is(err, ErrDenied):
+		code, reason, next = "denied", "Access was denied.", "Stay within the granted permissions."
+	case errors.Is(err, ErrInvalid):
+		code, reason, next = "invalid", "The tool request or result was invalid.", "Check the tool schema and target state before retrying."
+	case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):
+		code, reason = "not_found", "The target was not found."
 		if errors.Is(err, ErrConflict) {
-			reason = "conflict"
+			code, reason = "conflict", "The target state conflicts with this request."
 		}
-		next := "Read the current file and revision before retrying."
+		next = "Check the target identifier and current state before retrying."
 		if c.Tool.Name == "exec_command" {
 			next = "Check the executable, selected shell and working directory before retrying."
 		}
-		data, _ = json.Marshal(map[string]string{"error": reason, "next": next})
+	case errors.Is(err, ErrLimit):
+		code, reason, next = "limit", "A tool or result limit was reached.", "Narrow the request or split it into smaller steps."
+	case errors.Is(err, ErrBusy):
+		code, reason, next = "busy", "The target is busy.", "Wait for the current operation to finish."
+	case errors.Is(err, ErrUnsupported):
+		code, reason, next = "unsupported", "This operation is unsupported.", "Use a supported tool or execution mode."
+	default:
+		return ToolOutput{}, err
 	}
-	if len(data) > MaxToolBytes {
-		return ToolOutput{}, ErrLimit
-	}
-	if !json.Valid(data) {
-		return ToolOutput{}, fmt.Errorf("%w: %s returned invalid JSON", ErrInvalid, c.Tool.Name)
-	}
-
-	return ToolOutput{CallID: c.CallID, Data: bytes.Clone(data), Failed: err != nil || receipt.failed()}, nil
+	return ToolOutput{CallID: c.CallID, Failed: true, Data: raw(map[string]string{
+		"error": code, "reason": reason, "next": next,
+	})}, nil
 }
 
-func (a *Agent) execute(ctx context.Context, tc ToolContext, c ProposedCall, loaded map[ToolRef]bool) (json.RawMessage, error) {
+func (a *Agent) execute(ctx context.Context, tc ToolContext, c ProposedCall, loaded *[]ToolRef) (json.RawMessage, error) {
 	if handler := a.handlers[c.Tool]; handler != nil {
 		return handler(ctx, tc.Call.Args)
 	}
@@ -229,7 +242,9 @@ func (a *Agent) execute(ctx context.Context, tc ToolContext, c ProposedCall, loa
 			if !slices.ContainsFunc(a.defs, func(def ToolDef) bool { return def.Ref == *input.Select }) {
 				return nil, ErrDenied
 			}
-			loaded[*input.Select] = true
+			if !slices.Contains(*loaded, *input.Select) {
+				*loaded = append(*loaded, *input.Select)
+			}
 			return json.Marshal(map[string]string{"state": "pending", "effective": "next_request"})
 		}
 		matches := []ToolDef{}

@@ -98,7 +98,7 @@ func (r Reviewer) Review(ctx context.Context, model core.LanguageModel, prompt *
 				out.FailureReason = "invalid_output"
 				// Use the existing single invalid-output retry, without repeating an
 				// impossible request or reflecting anything the model supplied.
-				if retries == 0 && len(r.Backoff) > 0 && inspectionRequest(reply.Text) {
+				if retries == 0 && len(r.Backoff) > 0 && inspectionRequest(core.UnwrapJSONBlock(reply.Text)) {
 					prompt.closeInspection()
 				}
 				continue

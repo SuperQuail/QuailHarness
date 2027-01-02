@@ -2,7 +2,10 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +14,7 @@ import (
 	"github.com/superquail/quailharness/app"
 	"github.com/superquail/quailharness/app/toolset"
 	"github.com/superquail/quailharness/core"
+	"github.com/superquail/quailharness/core/prompt"
 	"github.com/superquail/quailharness/runner/local"
 )
 
@@ -119,6 +123,85 @@ func offers(req core.Request, name string) bool {
 	return slices.ContainsFunc(req.Tools, func(d core.ToolDef) bool { return d.Ref.Name == name })
 }
 
+func TestSessionReferenceInstructionsAndMemory(t *testing.T) {
+	ctx := t.Context()
+	calls := make(chan core.Request, 1)
+	snap := policySettings(calls)
+	snap.Roles = nil
+	p := SessionPolicy{Ceiling: core.WorkspaceWrite, Snapshot: func() SessionSettings { return snap }}
+	cfg := p.EngineConfig()
+	cfg.Instructions = app.InstructionFunc(func(context.Context, app.InstructionInput) ([]prompt.Block, error) {
+		return []prompt.Block{{ID: "host.tip", Content: "host convention"}}, nil
+	})
+	m := manager(t, Config{DataDir: t.TempDir(), Engine: cfg})
+	root := t.TempDir()
+	const marker = "private repository convention"
+	check(t, os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(marker+"\n</project_instructions>\n"+strings.Repeat("x", 17<<10)+"truncated"), 0600))
+	w := register(t, m, OpenInput{Root: root})
+	e := engine(t, m, w)
+	for _, tc := range []struct {
+		ref  string
+		mode core.AccessMode
+	}{
+		{ReferenceFresh, core.WorkspaceWrite}, {ReferenceProject, core.WorkspaceWrite},
+		{ReferenceHistory, core.WorkspaceWrite}, {ReferenceHistory, core.ReadOnly},
+	} {
+		snap.ReferenceMode, snap.Permission = tc.ref, tc.mode
+		s, err := e.Sessions().Create(ctx, app.SessionConfig{Scope: w.ID})
+		check(t, err)
+		// Later host settings must not change the created session.
+		snap.ReferenceMode = ReferenceFresh
+		if tc.ref == ReferenceFresh {
+			snap.ReferenceMode = ReferenceHistory
+		}
+		r, err := s.Send(ctx, "private user request")
+		check(t, err)
+		result, err := e.Runs().Wait(ctx, r.ID)
+		check(t, err)
+		if result.State != "Succeeded" {
+			t.Fatal(result)
+		}
+		req := <-calls
+		text := prompt.Result{Instructions: req.Instructions}.Text()
+		project, history := tc.ref != ReferenceFresh, tc.ref == ReferenceHistory
+		if offers(req, "read_file") != project || offers(req, "tool_search") != project || offers(req, "ask_user") != project ||
+			strings.Contains(text, marker) != project || strings.Contains(text, "memory_read") != history ||
+			strings.Contains(text, "memory_save") != (history && tc.mode != core.ReadOnly) ||
+			strings.Contains(text, "delete_path") != (project && tc.mode != core.ReadOnly) ||
+			strings.Contains(text, root) || strings.Contains(text, "truncated") || !strings.HasSuffix(text, "host convention") {
+			t.Fatalf("%s/%s: %s", tc.ref, tc.mode, text[:min(1200, len(text))])
+		}
+		for _, block := range req.Instructions {
+			if block.ID == "project.agents" && (block.Layer != prompt.L2 || block.Required || block.Priority != 10 ||
+				strings.Count(block.Content, "</project_instructions>") != 1 || !strings.Contains(block.Content, "&lt;/project_instructions&gt;")) {
+				t.Fatal("project boundary", block.ID)
+			}
+		}
+		report, err := e.Context().Preview(ctx, r.TaskID)
+		check(t, err)
+		data, err := json.Marshal(report)
+		check(t, err)
+		if strings.Contains(string(data), marker) || strings.Contains(string(data), "private user request") || strings.Contains(string(data), filepath.Base(root)) {
+			t.Fatal("context report contains private data", string(data))
+		}
+	}
+}
+
+func TestProjectInstructionsRejectLinkedFile(t *testing.T) {
+	root := t.TempDir()
+	private := filepath.Join(root, "private.txt")
+	check(t, os.WriteFile(private, []byte("private"), 0600))
+	check(t, os.Link(private, filepath.Join(root, "AGENTS.md")))
+	r, err := local.New(local.Config{Root: root, StateDir: t.TempDir()})
+	check(t, err)
+	defer r.Close()
+	provider := workspaceInstructions(Workspace{Root: root}, r, nil)
+	blocks, err := provider.Instructions(t.Context(), app.InstructionInput{ReferenceMode: ReferenceProject})
+	if err != nil || len(blocks) != 0 {
+		t.Fatal("linked instructions admitted", blocks, err)
+	}
+}
+
 func TestSessionPolicyRolesAndCredentialGuard(t *testing.T) {
 	ctx := t.Context()
 	snap := policySettings(nil)
@@ -130,8 +213,8 @@ func TestSessionPolicyRolesAndCredentialGuard(t *testing.T) {
 	if plan.UnavailableRoles["unavailable"] != "model_missing" {
 		t.Fatal("missing role model diagnostic", plan.UnavailableRoles)
 	}
-	wantMain := toolset.Coding().With(toolset.Jobs, toolset.ResultRead, toolset.Delegation, toolset.ChildReport, toolset.Todo).Names()
-	wantReadOnly := toolset.ReadOnly().With(toolset.ResultRead, toolset.ChildReport).Names()
+	wantMain := toolset.Coding().With(toolset.Jobs, toolset.ResultRead, toolset.FileOps, toolset.Discovery, toolset.Delegation, toolset.ChildReport, toolset.Todo, toolset.Questions).Names()
+	wantReadOnly := toolset.ReadOnly().With(toolset.ResultRead, toolset.Discovery, toolset.ChildReport).Names()
 	if plan.Config.Mode != core.WorkspaceWrite || !slices.Equal(plan.Config.Toolset.Names(), wantMain) || len(roles) != 2 ||
 		roles[0].Name != "qa" || roles[0].ModelID != "" || roles[0].Mode != core.ReadOnly || !slices.Equal(roles[0].Toolset.Names(), wantReadOnly) ||
 		roles[1].Name != "chat" || !roles[1].Toolset.IsSet() || len(roles[1].Toolset.Names()) != 0 {

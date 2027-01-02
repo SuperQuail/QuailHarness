@@ -6,15 +6,21 @@ import (
 	"slices"
 )
 
-// ModelTool hides host-supplied preconditions. Keep the original Ref for
-// discovery, authorization, execution and protocol replay.
+// ModelTool hides host-supplied preconditions and unnecessary approval
+// controls. Keep the original Ref and the full host schema for execution.
 func ModelTool(d ToolDef) ToolDef {
+	var hidden []string
 	switch d.Ref.Name {
 	case "move_path":
 		d.Description = "Read the source first. Move it to a new path only." + localPathGuidance
+		fallthrough
 	case "write_file", "edit_file", "edit_notebook", "delete_path", "apply_patch":
+		hidden = []string{"baseline", "baselines", "expected_version", "overwrite"}
 	default:
-		return d
+		if rules := d.argumentRules(); rules == nil || !rules.HideApprovalTimeout {
+			return d
+		}
+		hidden = []string{"approval_timeout_ms"}
 	}
 	var schema, props map[string]json.RawMessage
 	var required []string
@@ -24,7 +30,7 @@ func ModelTool(d ToolDef) ToolDef {
 	if r := schema["required"]; r != nil && json.Unmarshal(r, &required) != nil {
 		return d
 	}
-	for _, key := range []string{"baseline", "baselines", "expected_version", "overwrite"} {
+	for _, key := range hidden {
 		delete(props, key)
 		required = slices.DeleteFunc(required, func(s string) bool { return s == key })
 	}

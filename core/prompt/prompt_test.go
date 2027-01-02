@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/superquail/quailharness/core"
 	"github.com/superquail/quailharness/core/prompt"
 )
 
@@ -25,6 +26,25 @@ func ExampleBuilder() {
 	//
 	// - Order findings by severity.
 	// - Include file paths.
+}
+
+func TestFourLayersAndDefaultPrompt(t *testing.T) {
+	b := prompt.New()
+	for _, layer := range []prompt.Layer{prompt.L4, prompt.L3, prompt.L2, prompt.L1} {
+		b.Section(prompt.Section{ID: string(layer), Content: string(layer), Layer: layer})
+	}
+	b.Section(prompt.Section{ID: "more", Content: "more", Layer: prompt.L3})
+	got, err := b.Build(t.Context())
+	if err != nil || got.Text() != "L1\n\nL2\n\nL3\n\nmore\n\nL4" {
+		t.Fatal(got, err)
+	}
+	for _, mode := range []core.AccessMode{"", core.ReadOnly, core.WorkspaceWrite, core.AutoApprove, core.FullAccess} {
+		p, err := core.DefaultPrompt(mode).Build(t.Context())
+		if err != nil || !strings.Contains(p.Text(), "coding assistant") || strings.ContainsFunc(p.Text(), func(r rune) bool { return r > 127 }) ||
+			strings.Contains(p.Text(), "read-only") != (mode == "" || mode == core.ReadOnly) {
+			t.Fatal(mode, p.Text(), err)
+		}
+	}
 }
 
 func TestTemplates(t *testing.T) {

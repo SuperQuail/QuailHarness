@@ -62,6 +62,7 @@ type messagesTurn struct {
 }
 
 type messagesInput struct {
+	CacheControl map[string]string `json:"cache_control,omitempty"`
 	OutputConfig map[string]string `json:"output_config,omitempty"`
 	Thinking     map[string]any    `json:"thinking,omitempty"`
 	Model        string            `json:"model"`
@@ -104,6 +105,7 @@ func isMessagesHandoff(msg Message) bool {
 func (m *Model) prepareMessages(req Request, stream bool) (*messagesInput, map[string]string, error) {
 	body := messagesInput{Model: m.cfg.RemoteID, MaxTokens: m.cfg.MaxOutputTokens, Stream: stream, System: prompt.Result{Instructions: req.Instructions}.Text()}
 	if m.cfg.Protocol == "anthropic" {
+		body.CacheControl = map[string]string{"type": "ephemeral"}
 		if req.ReasoningEffort == "none" {
 			body.Thinking = map[string]any{"type": "disabled"}
 		} else if req.ReasoningEffort != "" {
