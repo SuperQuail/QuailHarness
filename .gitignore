@@ -1,0 +1,17 @@
+/.alma-snapshots/
+/.tmp-gocache/
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+/cmd/qhdesktop/dist-embed/
+/build/
+/build-desktop.????????/
+/.build-desktop.????????/
+/tests/native-live/qh-live-*/
+/.tmp-chrome/
+
+# qegg runtime state
+/.quailegg/state/
+/.quailegg/lock
+/.quailegg/assets/

@@ -1,0 +1,69 @@
+name: QuailEgg Release
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - ".changes/**"
+      - ".quailegg.toml"
+      - ".quailegg/pre-release.lock"
+      - ".quailegg/release.json"
+      - "CHANGELOG.md"
+      - "apps/playground/package.json"
+      - "go.mod"
+      - "package.json"
+      - "packages/ui/package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: qegg-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    if: github.actor != 'github-actions[bot]'
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.26', cache: true }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, registry-url: 'https://registry.npmjs.org' }
+      - name: Install qegg
+        run: go install github.com/SuperQuail/QuailEgg/cmd/qegg@v0.15.0
+      - name: Check release branch
+        if: github.ref != 'refs/heads/main'
+        run: throw 'Run releases from the main branch.'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: go mod download
+      - name: Set up release environment
+        run: |
+          # Use full paths so Git and Go agree on the Windows temporary directory.
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "QEGG_LANG=en" >> $env:GITHUB_ENV
+          "QH_UI_TRANSIENT=1" >> $env:GITHUB_ENV
+      - name: Install NSIS
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --yes --no-progress
+          }
+      - name: Release
+        run: qegg release --yes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -1,0 +1,357 @@
+@import 'tailwindcss' source('.');
+
+@import '@quail/ui/styles.css';
+
+@theme inline {
+  --font-sans: 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --color-ink: var(--q-fg);
+  --color-line: var(--q-line);
+  --color-sidebar: var(--q-subtle);
+  --color-muted: var(--q-muted);
+  --color-white: var(--q-bg);
+  --color-black: var(--q-fg);
+  --color-neutral-50: var(--q-subtle);
+  --color-neutral-100: var(--q-hover);
+  --color-neutral-200: var(--q-selected);
+  --color-neutral-300: var(--q-border);
+  --color-neutral-400: var(--q-muted);
+  --color-neutral-500: var(--q-muted);
+  --color-neutral-600: var(--q-muted);
+  --color-neutral-700: color-mix(in srgb, var(--q-fg) 86%, var(--q-bg));
+  --color-neutral-800: var(--q-fg);
+  --color-diff-add: color-mix(in srgb, var(--q-success) 8%, var(--q-bg));
+  --color-diff-remove: color-mix(in srgb, var(--q-danger) 8%, var(--q-bg));
+  --color-positive: var(--q-success);
+  --color-negative: var(--q-danger);
+  --radius-md: var(--q-radius);
+  --radius-xl: var(--q-panel-radius);
+}
+[data-q-theme='dark'] {
+  --logo-filter: invert(1);
+}
+@media (prefers-color-scheme: dark) {
+  [data-q-theme='system'] {
+    --logo-filter: invert(1);
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  body {
+    @apply m-0 bg-white text-[13px] leading-[1.55] text-ink antialiased;
+  }
+  * {
+    accent-color: var(--q-fg);
+  }
+  ::selection {
+    color: var(--q-fg);
+    background: var(--q-selected);
+  }
+  :focus-visible {
+    outline: 1px solid var(--q-fg);
+    outline-offset: 2px;
+  }
+  button:enabled,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled,
+  input:disabled,
+  select:disabled {
+    cursor: default;
+  }
+  input[type='search']::-webkit-search-cancel-button {
+    filter: grayscale(1);
+  }
+  svg {
+    flex-shrink: 0;
+  }
+  .lucide {
+    stroke-width: 1.65;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+    }
+  }
+}
+
+@layer components {
+  #composer .controls button[data-variant='ghost']:enabled:hover {
+    background-color: transparent;
+  }
+  #composer .controls button[data-variant='primary']:enabled:hover {
+    background-color: var(--q-accent);
+  }
+  @media (forced-colors: none) {
+    .q-input:focus {
+      outline: none;
+      box-shadow: none;
+    }
+    .q-input:focus:not([aria-invalid='true']) {
+      border-color: var(--q-border);
+    }
+  }
+}
+@media (forced-colors: none) {
+  [data-tab-navigation] :is(.q-input:not(#entry), #composer:has(#entry:focus)):focus-within {
+    outline: 1px solid var(--q-muted);
+    outline-offset: 2px;
+  }
+}
+
+/* Overlay thumbs never take layout space. In high contrast the OS owns them. */
+@media (forced-colors: none) {
+  * {
+    scrollbar-width: none;
+  }
+}
+[data-scroll-anchor] {
+  anchor-name: --q-scroll-viewport;
+}
+.window-scrollbars {
+  position: fixed;
+  position-anchor: --q-scroll-viewport;
+  position-visibility: anchor-visible;
+  left: anchor(left);
+  top: anchor(top);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  pointer-events: none;
+  z-index: 1000;
+}
+.window-scrollbars > .q-scrollbar {
+  pointer-events: auto;
+}
+/* Keep the entire hit area inside the project's existing right padding. */
+.window-scrollbars[data-project-list] > [data-scrollbar='vertical'] {
+  width: 8px;
+}
+.window-scrollbars[data-project-list] > [data-scrollbar='vertical'] .q-thumb {
+  margin-right: 0;
+}
+/* The scrollbar ends at the rail edge. Start the resize target on the other side. */
+#rail > .q-panel-resizer {
+  right: 0;
+  translate: 100% 0;
+}
+#rail > .q-panel-resizer::after {
+  left: 0;
+  width: 2px;
+}
+.window-scrollbars:has([data-scrollbar='horizontal']) > [data-scrollbar='vertical'] {
+  bottom: 14px;
+}
+.window-scrollbars:has([data-scrollbar='vertical']) > [data-scrollbar='horizontal'] {
+  right: 14px;
+}
+
+/* This standalone dialog has no underlying workspace to dismiss to. */
+.workspace-approval.q-dialog {
+  width: min(640px, 100vw - 32px);
+}
+.workspace-approval > header > button {
+  display: none;
+}
+.workspace-approval dd,
+.workspace-approval code,
+.workspace-approval pre {
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
+/* The rollback conflict window offers exactly two actions, so it has no close button. */
+.rollback-conflict.q-dialog {
+  --conflict-inset: 20px;
+  width: min(552px, 100vw - 32px);
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: hidden;
+}
+.rollback-conflict.q-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.rollback-conflict.q-dialog > header {
+  flex: none;
+  padding: 13px var(--conflict-inset);
+  border-bottom: 1px solid var(--q-line);
+}
+.rollback-conflict > header > button {
+  display: none;
+}
+.rollback-conflict.q-dialog > header h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.rollback-conflict.q-dialog > .q-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.rollback-conflict .q-body > p {
+  padding: 16px var(--conflict-inset);
+  overflow-y: auto;
+}
+.rollback-conflict .q-body > ul {
+  min-height: 0;
+  max-height: min(60dvh, 360px);
+  overflow-y: auto;
+  user-select: text;
+}
+.rollback-conflict li {
+  padding: 9px var(--conflict-inset);
+  line-height: 19px;
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+.rollback-conflict li:hover {
+  background: var(--q-subtle);
+}
+.rollback-conflict.q-dialog > footer {
+  display: flex;
+  flex: none;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--conflict-inset);
+  border-top: 1px solid var(--q-line);
+  white-space: nowrap;
+}
+.rollback-conflict.q-dialog > footer button:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--q-muted);
+  outline-offset: 2px;
+}
+.rollback-conflict.q-dialog > footer button[data-initial-focus]:focus {
+  outline: 2px solid transparent;
+  outline-offset: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--q-fg) 13%, transparent);
+}
+.rollback-conflict ul:focus-visible {
+  outline-offset: -2px;
+}
+@media (width < 480px) {
+  .rollback-conflict.q-dialog {
+    --conflict-inset: 12px;
+    width: calc(100vw - 16px);
+  }
+  .rollback-conflict.q-dialog > footer {
+    gap: 6px;
+  }
+  .rollback-conflict.q-dialog > footer button {
+    flex: none;
+    min-width: 0;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+}
+
+/* Native windows are dragged by the title bar itself, never by its controls. */
+#titlebar[data-native] {
+  -webkit-app-region: drag;
+  --wails-draggable: drag;
+}
+#titlebar[data-native] button,
+#titlebar[data-native] input,
+#titlebar[data-native] select,
+#titlebar[data-native] a,
+#titlebar[data-native] [role='button'] {
+  -webkit-app-region: no-drag;
+  --wails-draggable: no-drag;
+}
+
+.run-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 1lh;
+}
+.run-dots > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (forced-colors: active) {
+  .run-dots > span { background: CanvasText; }
+}
+@keyframes run-dot-bounce {
+  0%, 50%, 100% { transform: translateY(0); opacity: 0.55; }
+  25% { transform: translateY(-4px); opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .run-dots > span {
+    animation: run-dot-bounce 1.1s ease-in-out infinite both;
+  }
+  .run-dots > :nth-child(2) { animation-delay: 140ms; }
+  .run-dots > :nth-child(3) { animation-delay: 280ms; }
+}
+
+/* Keep panel contents at their final width while the workspace makes room. */
+.panel-slide {
+  transition-property: margin, padding, left, translate, visibility, color, background-color;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.22, 0.75, 0.22, 1);
+}
+.panel-slide[inert] {
+  visibility: hidden;
+}
+/* Keep sliding titles clear of the window controls. */
+.panel-slide > header > :first-child {
+  transition: opacity 120ms ease-out 80ms;
+}
+.panel-slide[inert] > header > :first-child {
+  opacity: 0;
+  transition: opacity 35ms ease-out;
+}
+@media (width >= 860px) {
+  #rail[inert] {
+    margin-left: calc(-1 * var(--q-panel-width));
+  }
+}
+@media (width >= 1180px) {
+  #detail[inert] {
+    margin-right: calc(-1 * var(--q-panel-width));
+  }
+}
+@media (width < 860px) {
+  #rail[inert] {
+    translate: -110% 0;
+  }
+}
+@media (width < 1180px) {
+  #detail[inert] {
+    translate: 110% 0;
+  }
+}
+
+@layer components {
+  .settings-columns {
+    @apply grid grid-cols-1 items-start gap-5;
+  }
+  .settings-list {
+    @apply grid max-h-40 min-w-0 grid-cols-1 content-start gap-0.5 overflow-auto;
+  }
+  @container (width >= 360px) {
+    .settings-columns {
+      grid-template-columns: clamp(120px, 25cqw, 200px) minmax(0, 1fr);
+      gap: clamp(16px, 4cqw, 36px);
+    }
+    .settings-list {
+      @apply sticky top-0 max-h-[max(160px,calc(100dvh-144px))];
+    }
+  }
+}

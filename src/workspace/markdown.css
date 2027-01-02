@@ -1,0 +1,18 @@
+.qh-markdown > * + *, .qh-markdown li > * + * { margin-top: .7em; }
+.qh-markdown :is(h1,h2,h3,h4,h5,h6) { font-weight: 600; line-height: 1.5; margin-block-start: 1em; }
+.qh-markdown h1 { font-size: 1.25em; }
+.qh-markdown h2 { font-size: 1.13em; }
+.qh-markdown > :first-child { margin-top: 0; }
+.qh-markdown ul { list-style: disc; padding-inline-start: 1.45em; }
+.qh-markdown ol { list-style: decimal; padding-inline-start: 1.6em; }
+.qh-markdown li + li { margin-top: .2em; }
+.qh-markdown blockquote { padding-left: 1em; border-left: 2px solid var(--q-border); color: var(--q-muted); }
+.qh-markdown a { text-decoration: underline; text-underline-offset: .2em; }
+.qh-markdown :not(pre) > code { padding: .12em .32em; border-radius: 4px; font-size: .92em; background: var(--q-hover); }
+.qh-markdown table { border-collapse: collapse; min-width: 100%; font-size: .96em; }
+.qh-markdown :is(th,td) { padding: .36em .7em; border: 1px solid var(--q-line); text-align: start; }
+.qh-markdown th { background: var(--q-subtle); }
+.qh-markdown .hljs-comment { color: var(--q-muted); }
+.qh-markdown :is(.hljs-keyword,.hljs-literal,.hljs-tag,.hljs-built_in) { color: light-dark(#8541a0,#dcaaff); }
+.qh-markdown :is(.hljs-title,.hljs-number,.hljs-attr) { color: light-dark(#275da7,#91bff5); }
+.qh-markdown :is(.hljs-string,.hljs-regexp) { color: light-dark(#176949,#a5d5a7); }
