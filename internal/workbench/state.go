@@ -85,7 +85,7 @@ func (h *host) bootstrap(ctx context.Context) (object, error) {
 	}
 	return object{"projects": projects, "workspaces": spaces, "revision": revision, "model": models.label(models.selected),
 		"directoryPicker": h.pickDirectory != nil, "sshEnabled": h.sshEnabled(), "sshConfigurable": h.sshConfigurable(), "sshBundled": h.sshRunners != nil,
-		"cloneEnabled": h.allowsWrite(), "botStreaming": true}, nil
+		"botStreaming": true}, nil
 }
 
 // Consult only already-live engines. Recovery can make a local engine live

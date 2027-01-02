@@ -398,8 +398,6 @@ func reason(err error) (int, string) {
 		return http.StatusBadGateway, "语音识别失败，请检查网络或稍后重试"
 	case errors.Is(err, settings.ErrMedia):
 		return http.StatusBadGateway, "语音或向量服务未返回有效结果，请检查模型和服务配置"
-	case errors.Is(err, errCloneProject):
-		return http.StatusConflict, "无法克隆仓库，请检查 HTTPS 地址、父目录权限和同名目录"
 	case errors.Is(err, errBotStartup):
 		return http.StatusServiceUnavailable, errBotStartup.Error()
 	case errors.Is(err, errWindow), errors.Is(err, errSettings), errors.Is(err, errDiscover), errors.Is(err, errMissingShell), errors.Is(err, errWSLTerminal), errors.Is(err, errTerminalSandbox):

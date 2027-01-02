@@ -42,7 +42,7 @@ func TestInspectGitDiffPath(t *testing.T) {
 	write("index")
 	git("add", ".")
 	write("working")
-	h := cloneTestHost(t)
+	h, _ := probeHost(t, true)
 	w, err := h.manager.OpenWorkspace(ctx, catalog.OpenInput{Root: root})
 	if err != nil {
 		t.Fatal(err)

@@ -88,7 +88,6 @@ export type Bootstrap = {
   sshEnabled?: boolean
   sshConfigurable?: boolean
   sshBundled?: boolean
-  cloneEnabled?: boolean
   projects: { id: string; name: string; defaultWorkspaceID: string; version: number }[]
   workspaces: Space[]
   model: string

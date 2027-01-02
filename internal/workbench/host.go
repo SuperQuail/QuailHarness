@@ -282,8 +282,6 @@ func (h *host) call(ctx context.Context, q request, emit func(object) error) (ob
 			return nil, errWindow
 		}
 		return object{"root": root}, nil
-	case "clone":
-		return h.cloneProject(ctx, q)
 	case "sshHosts", "sshEnable", "sshLogin", "sshLogout", "sshInstall", "sshAccess", "sshAuthorize", "sshOperations", "disconnect", "reconnect", "sshReconcile":
 		return h.sshAction(ctx, q)
 	case "botControl":

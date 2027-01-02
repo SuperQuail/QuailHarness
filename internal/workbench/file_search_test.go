@@ -14,8 +14,7 @@ import (
 )
 
 func TestInspectFileSearch(t *testing.T) {
-	h := cloneTestHost(t)
-	h.mode = core.ReadOnly
+	h, p := probeHost(t, false)
 	ctx, root := t.Context(), t.TempDir()
 	write := func(name string) {
 		t.Helper()
@@ -40,7 +39,6 @@ func TestInspectFileSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := probe{t: t, p: &endpoint{host: "127.0.0.1:4199", token: "test", call: h.call}}
 	search := func(query string, count int, truncated bool) []any {
 		t.Helper()
 		out := p.ok(object{"op": "inspect", "workspaceID": w.ID, "action": "fileSearch", "text": query})

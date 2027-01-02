@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, FolderOpen, GitFork, Laptop, Plus, Server } from 'lucide-react'
+import { ChevronDown, FolderOpen, Laptop, Plus, Server } from 'lucide-react'
 import { Actions, Button, Dialog, Field, Input, Menu, Segmented, Select } from '@quail/ui'
 import { address, call, type Space, type State, type SSHAccess } from './host'
 import { hostAlias, validRemoteRoot } from './ssh'
@@ -8,8 +8,8 @@ import { SSHLoginForm, logoutSSH, type SSHAddress, type SSHLogin } from './SSHLo
 import { useHostDocument } from '../lib/hostSettings'
 
 export type Project = State['projects'][number]
-export type Source = 'local' | 'clone' | 'ssh' | 'disableSSH'
-export type OpenFields = { root: string; host?: string; url?: string; permission?: SSHAccess; decision?: 'confirm'; sshLoginID?: string; manualRunner?: boolean }
+export type Source = 'local' | 'ssh' | 'disableSSH'
+export type OpenFields = { root: string; host?: string; permission?: SSHAccess; decision?: 'confirm'; sshLoginID?: string; manualRunner?: boolean }
 type SourceProps = {
   state?: State
   project?: Project
@@ -29,11 +29,6 @@ export function ProjectSources({ state, project, busy, start }: SourceProps) {
       disabled={busy || !state}
       items={[
         { value: 'local', label: <><FolderOpen size={15} className="mr-2 inline" />打开本机文件夹</>, onSelect: () => start('local', project) },
-        {
-          value: 'clone', label: <><GitFork size={15} className="mr-2 inline" />克隆 Git 仓库</>,
-          description: state?.cloneEnabled ? '已启用 · 公开 HTTPS 仓库' : '未启用 · 请使用 -write 启动工作台',
-          disabled: !state?.cloneEnabled, onSelect: () => start('clone', project),
-        },
         {
           value: 'ssh', label: <><Server size={15} className="mr-2 inline" />连接 SSH 主机</>,
           description: state?.sshEnabled ? '直接登录或使用 OpenSSH 别名' : state?.sshConfigurable ? '首次使用需确认' : '宿主未启用 SSH',
@@ -94,15 +89,13 @@ function SSHHost({ value, change }: { value: string; change: (host: string) => v
 
 type DialogProps = { busy: boolean; error: string; close: () => void }
 
-export function OpenProjectDialog({ source, project, directoryPicker, submit, busy, error, clearError, close }: DialogProps & {
+export function OpenProjectDialog({ source, project, submit, busy, error, clearError, close }: DialogProps & {
   source: Source
   project?: Project
-  directoryPicker?: boolean
   clearError: () => void
   submit: (fields: OpenFields) => void
 }) {
   const [root, setRoot] = useState('')
-  const [url, setURL] = useState('')
   const [host, setHost] = useState('')
   const [method, setMethod] = useState<'direct' | 'alias'>('direct')
   const [login, setLogin] = useState<SSHLogin>()
@@ -110,16 +103,14 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
   const [permission, setPermission] = useState<SSHAccess>('read')
   const [manual, setManual] = useState(false)
   const { maxPermission } = useHostDocument()
-  const [picking, setPicking] = useState(false)
-  const [pickerError, setPickerError] = useState('')
-  const clone = source === 'clone'
+  const [loginError, setLoginError] = useState('')
   const remote = source === 'ssh'
   const signingIn = remote && method === 'direct' && !login
   useEffect(() => {
     if (!login) return
     const timer = window.setTimeout(() => {
       setLogin(undefined)
-      setPickerError('SSH 登录已失效，请重新登录')
+      setLoginError('SSH 登录已失效，请重新登录')
     }, login.expiresIn * 1000)
     return () => {
       window.clearTimeout(timer)
@@ -129,22 +120,12 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
   useEffect(() => {
     if (error.includes('登录已失效')) setLogin(undefined)
   }, [error])
-  const invalidURL = !!url && !/^https:\/\/[^\s@%?#\\/]+\/[^\s@%?#\\]+$/.test(url)
   const path = remote ? root : root.trim()
   const invalidRoot = remote && !!path && !validRemoteRoot(path)
-  const valid = !!path && !invalidRoot && (!remote || (method === 'direct' ? !!login : hostAlias.test(host))) && (!clone || (!!url && !invalidURL))
-  const title = clone ? '克隆 Git 仓库' : remote ? '连接 SSH 主机' : project ? '添加本机目录' : '打开项目'
-  async function browse() {
-    setPicking(true)
-    setPickerError('')
-    try {
-      const selected = await pickDirectory()
-      if (selected) setRoot(selected)
-    } catch (e) { setPickerError((e as Error).message) }
-    finally { setPicking(false) }
-  }
+  const valid = !!path && !invalidRoot && (!remote || (method === 'direct' ? !!login : hostAlias.test(host)))
+  const title = remote ? '连接 SSH 主机' : project ? '添加本机目录' : '打开项目'
   return (
-    <Dialog title={title} className={remote && !login ? 'ssh-connect-dialog' : undefined} open onClose={() => !picking && close()}>
+    <Dialog title={title} className={remote && !login ? 'ssh-connect-dialog' : undefined} open onClose={close}>
       {project && !remote && <p className="mb-3 text-sm wrap-anywhere">添加到「{project.name}」</p>}
       {remote && !login && <Segmented label="SSH 连接方式" className="mb-3" value={method}
         options={[{ value: 'direct', label: '直接登录', disabled: busy }, { value: 'alias', label: 'OpenSSH', disabled: busy }]}
@@ -154,7 +135,7 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
           setManual(false)
           setHost('')
           setRoot('')
-          setPickerError('')
+          setLoginError('')
           clearError()
         }} />}
       {signingIn ? <SSHLoginForm initial={initial} cancel={close} onLogin={(result, address) => {
@@ -162,15 +143,14 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
         setManual(false)
         setLogin(result)
         setInitial(address)
-        setPickerError('')
+        setLoginError('')
         clearError()
       }}>
-        {(error || pickerError) && <SSHFailure message={error || pickerError} />}
+        {(error || loginError) && <SSHFailure message={error || loginError} />}
       </SSHLoginForm> : <form autoComplete="off" onSubmit={(e) => {
         e.preventDefault()
-        if (!valid || busy || picking) return
-        setPickerError('')
-        submit({ root: path, ...(clone ? { url } : remote ? {
+        if (!valid || busy) return
+        submit({ root: path, ...(remote ? {
           host: login?.host ?? host, sshLoginID: login?.sshLoginID, decision: 'confirm',
           manualRunner: manual || undefined,
           permission: maxPermission === '工作区只读' ? 'read' : permission,
@@ -180,33 +160,23 @@ export function OpenProjectDialog({ source, project, directoryPicker, submit, bu
           <p role="status" className="wrap-anywhere">正在连接 {login?.host ?? host}…</p>
           <Actions><Button onClick={close}>取消连接</Button></Actions>
         </div>}
-        <fieldset className="grid min-w-0 gap-3" disabled={busy || picking} style={remote && busy ? { display: 'none' } : undefined}>
-          {clone && (
-            <Field label="仓库地址" htmlFor="cloneURL" error={invalidURL ? '请使用不含凭据和查询参数的 HTTPS 地址。' : undefined}>
-              <Input id="cloneURL" data-autofocus type="url" required value={url} maxLength={4096} spellCheck={false}
-                placeholder="公开仓库的 HTTPS 地址" onChange={(e) => setURL(e.target.value.trim())} />
-            </Field>
-          )}
+        <fieldset className="grid min-w-0 gap-3" disabled={busy} style={remote && busy ? { display: 'none' } : undefined}>
           {remote && (login ? <div className="flex items-center justify-between gap-2 text-sm">
             <span role="status" className="wrap-anywhere">已登录 {login.host}</span>
             <Button size="sm" onClick={() => { setLogin(undefined); setRoot(''); clearError() }}>切换账号</Button>
           </div> : <SSHHost value={host} change={setHost} />)}
-          <Field label={clone ? '本机父目录' : remote ? '远端目录' : '本机目录'} htmlFor="root"
+          <Field label={remote ? '远端目录' : '本机目录'} htmlFor="root"
             error={invalidRoot ? '请填写规范 Linux 绝对路径，避开根目录、保留目录和相对路径段。' : undefined}>
-            <div className="flex gap-2">
-              <Input id="root" data-autofocus={source === 'local' || undefined} autoFocus={!!login} required spellCheck={false}
-                value={root} onChange={(e) => setRoot(e.target.value)} placeholder={remote ? '远端绝对路径' : '已存在的文件夹路径'} />
-              {clone && directoryPicker && <Button onClick={browse} loading={picking}>选择文件夹</Button>}
-            </div>
+            <Input id="root" data-autofocus={source === 'local' || undefined} autoFocus={!!login} required spellCheck={false}
+              value={root} onChange={(e) => setRoot(e.target.value)} placeholder={remote ? '远端绝对路径' : '已存在的文件夹路径'} />
           </Field>
-          {clone && <p className="text-xs text-muted">将在父目录下新建同名仓库文件夹。</p>}
           {remote && <DirectoryPermission hideLegend value={permission} change={setPermission} manual={manual} setManual={setManual} />}
           {remote && error && <SSHFailure message={error} />}
-          {!remote && (pickerError || error) && <p role="alert" className="text-negative wrap-anywhere">{pickerError || error}</p>}
+          {!remote && error && <p role="alert" className="text-negative wrap-anywhere">{error}</p>}
           <Actions>
             <Button onClick={close}>取消</Button>
             <Button type="submit" disabled={!valid} loading={busy} variant="primary">
-              {clone ? (busy ? '正在克隆' : '克隆并打开') : login ? '打开目录' : remote ? '连接' : '打开'}
+              {login ? '打开目录' : remote ? '连接' : '打开'}
             </Button>
           </Actions>
         </fieldset>

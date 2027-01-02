@@ -280,6 +280,7 @@ async function sshWorkbench(browser) {
     await page.locator('#composer[aria-busy=false]').waitFor()
     const source = await menu('ssh')
     assert.equal(await source.isEnabled(),true,'first use must allow explicit consent')
+    assert.deepEqual(await page.getByRole('menuitem').evaluateAll(items => items.map(item => item.dataset.value)), ['local', 'ssh'])
     await source.click()
     await button('确认启用').waitFor()
     assert.equal(count('sshHosts')+count('open')+count('sshEnable'),0)

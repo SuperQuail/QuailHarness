@@ -58,7 +58,6 @@ func TestDesktopPresetsAndDirectory(t *testing.T) {
 	}
 	p.fail(object{"op": "pickDirectory"}, http.StatusForbidden, "未开放")
 	p.fail(object{"op": "sshHosts"}, http.StatusForbidden, "未开放")
-	p.fail(object{"op": "clone", "url": "https://example.invalid/sample.git"}, http.StatusForbidden, "未开放")
 	h.pickDirectory = func() (string, error) { return "", nil }
 	if result := p.ok(object{"op": "pickDirectory"}); result["root"] != "" {
 		t.Fatal("cancelled picker returned a path")
@@ -74,7 +73,7 @@ func TestDesktopPresetsAndDirectory(t *testing.T) {
 	}
 	state := p.ok(object{"op": "bootstrap"})
 	projects := state["projects"].([]any)
-	if len(projects) != 1 || projects[0].(object)["name"] != filepath.Base(root) || state["directoryPicker"] != true || state["cloneEnabled"] != false || state["sshEnabled"] != false || state["botStreaming"] != true {
+	if len(projects) != 1 || projects[0].(object)["name"] != filepath.Base(root) || state["directoryPicker"] != true || state["sshEnabled"] != false || state["botStreaming"] != true {
 		t.Fatal("directory selection, automatic naming or advertised host limits disagree")
 	}
 }

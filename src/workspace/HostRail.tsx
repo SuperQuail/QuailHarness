@@ -158,7 +158,7 @@ export function HostRail({ state, botState, target, select, store, model, catalo
       } finally {
         openingSSH.current = null
       }
-    } else result = await call<Opened>(fields.url ? 'clone' : 'open', input)
+    } else result = await call<Opened>('open', input)
     if (!result) return
     if (fields.host) connections.clear(result.workspaceID)
     show()
@@ -324,7 +324,7 @@ export function HostRail({ state, botState, target, select, store, model, catalo
           </Dialog>
         )}
         {panel.kind === 'open' && (
-          <OpenProjectDialog source={panel.source} project={panel.project} directoryPicker={state?.directoryPicker}
+          <OpenProjectDialog source={panel.source} project={panel.project}
             busy={busy} error={error} clearError={() => setError('')} close={close} submit={(fields) => void perform(() => open(fields, panel.project))} />
         )}
         {(panel.kind === 'manage' || panel.kind === 'rename') && (
